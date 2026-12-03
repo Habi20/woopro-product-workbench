@@ -1,0 +1,20 @@
+appId: au.com.menswearhouse.workbench
+productName: Product Workbench
+directories:
+  output: release
+files:
+  - dist/**
+  - desktop/**
+extraResources:
+  - from: ../
+    to: supplier
+    filter:
+      - requirements.txt
+      - web/**/*.py
+      - web/**/*.json
+      - scraper/**/*.py
+win:
+  target: nsis
+nsis:
+  oneClick: false
+  perMachine: false

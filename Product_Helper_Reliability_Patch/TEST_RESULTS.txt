@@ -1,0 +1,18 @@
+Debug: Using Hechter Paris scraper for single product
+test_429_cooldown_has_no_retry_burst (test_patch.Tests.test_429_cooldown_has_no_retry_burst) ... ok
+test_all_python_syntax (test_patch.Tests.test_all_python_syntax) ... ok
+test_available_true (test_patch.Tests.test_available_true) ... ok
+test_bare_url (test_patch.Tests.test_bare_url) ... ok
+test_cache_returns_copies (test_patch.Tests.test_cache_returns_copies) ... ok
+test_explicit_unavailable_wins (test_patch.Tests.test_explicit_unavailable_wins) ... ok
+test_host_allowlist (test_patch.Tests.test_host_allowlist) ... ok
+test_missing_inventory_is_unknown (test_patch.Tests.test_missing_inventory_is_unknown) ... ok
+test_retry_http_date (test_patch.Tests.test_retry_http_date) ... ok
+test_retry_seconds_not_shortened (test_patch.Tests.test_retry_seconds_not_shortened) ... ok
+test_scrape_wrapper_does_not_refetch_sizes (test_patch.Tests.test_scrape_wrapper_does_not_refetch_sizes) ... ok
+test_variant_query (test_patch.Tests.test_variant_query) ... ok
+
+----------------------------------------------------------------------
+Ran 12 tests in 0.035s
+
+OK

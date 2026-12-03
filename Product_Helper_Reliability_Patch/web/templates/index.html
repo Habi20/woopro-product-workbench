@@ -1,0 +1,543 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Product Scraper | Hechter & Boston</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
+    <link href="{{ url_for('static', filename='css/style.css') }}" rel="stylesheet">
+</head>
+<body class="bg-gradient">
+    <div class="container py-5">
+        <header class="text-center mb-5">
+            <h1 class="display-4 fw-bold text-white mb-3">
+                <i class="bi bi-shop"></i> Product Scraper
+            </h1>
+            <p class="lead text-white-50">Hechter Paris & Boston Clothing Catalog Exporter</p>
+        </header>
+
+        <main>
+            <!-- Single Product Scraper Section -->
+            <section class="card border-0 shadow-lg mb-4">
+                <div class="card-body p-4">
+                    <h2 class="h4 mb-4">
+                        <i class="bi bi-search"></i> Single Product Scraper
+                    </h2>
+                    
+                    <!-- Mode Toggle -->
+                    <div class="btn-group w-100 mb-3" role="group">
+                        <button type="button" class="btn btn-outline-primary active" id="url-mode-btn" data-mode="url">
+                            <i class="bi bi-link-45deg"></i> Paste URL
+                        </button>
+                        <button type="button" class="btn btn-outline-primary" id="search-mode-btn" data-mode="search">
+                            <i class="bi bi-search"></i> Search by Name / SKU
+                        </button>
+                    </div>
+                    
+                    <!-- URL Mode -->
+                    <div id="url-mode-panel">
+                        <div class="row mb-3">
+                            <div class="col-md-8">
+                                <label for="product-url" class="form-label">Product URL</label>
+                                <input type="url" class="form-control" id="product-url" 
+                                       placeholder="https://bostonclothing.com.au/products/...">
+                            </div>
+                            <div class="col-md-4">
+                                <label class="form-label">&nbsp;</label>
+                                <button class="btn btn-outline-secondary w-100" id="load-example">
+                                    <i class="bi bi-lightbulb"></i> Load Example
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Search Mode -->
+                    <div id="search-mode-panel" style="display: none;">
+                        <div class="row mb-3">
+                            <div class="col-md-6">
+                                <label for="search-query" class="form-label">Search Query</label>
+                                <input type="text" class="form-control" id="search-query" 
+                                       placeholder="e.g. Forli Dean or W26CB764FD-48R-88">
+                            </div>
+                            <div class="col-md-3">
+                                <label for="search-store" class="form-label">Store</label>
+                                <select class="form-select" id="search-store">
+                                    <option value="Boston Clothing">Boston Clothing</option>
+                                    <option value="Hechter Paris">Hechter Paris</option>
+                                </select>
+                            </div>
+                            <div class="col-md-3">
+                                <label for="search-type" class="form-label">Search Type</label>
+                                <select class="form-select" id="search-type">
+                                    <option value="name">Product Name</option>
+                                    <option value="sku">SKU</option>
+                                </select>
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Action Buttons -->
+                    <div class="row mb-3">
+                        <div class="col-md-4">
+                            <button class="btn btn-primary w-100" id="scrape-single-btn">
+                                <i class="bi bi-search"></i> Scrape Product
+                            </button>
+                        </div>
+                        <div class="col-md-4">
+                            <button class="btn btn-info w-100" id="find-variants-btn" style="display: none;">
+                                <i class="bi bi-collection"></i> Find Colour Variants
+                            </button>
+                        </div>
+                        <div class="col-md-4">
+                            <button class="btn btn-success w-100" id="get-sizes-btn" style="display: none;">
+                                <i class="bi bi-rulers"></i> Get Sizes
+                            </button>
+                        </div>
+                    </div>
+                    
+                    <small class="text-muted">
+                        Supported stores: hechter.com.au, bostonclothing.com.au only
+                    </small>
+                    
+                    <!-- Results Display -->
+                    <div id="single-result" class="mt-3" style="display: none;">
+                        <div class="alert alert-info">
+                            <h6 id="result-name" class="alert-heading"></h6>
+                            <div class="row mt-2">
+                                <div class="col-md-8">
+                                    <div id="result-details"></div>
+                                </div>
+                                <div class="col-md-4">
+                                    <img id="result-image" src="" style="display:none; max-width:200px; border-radius:8px; box-shadow:0 2px 4px rgba(0,0,0,0.1);" class="img-fluid" />
+                                    <a id="result-image-download" download target="_blank" class="btn btn-sm btn-outline-primary mt-2" style="display:none;">
+                                        <i class="bi bi-download"></i> Download Image
+                                    </a>
+                                </div>
+                            </div>
+                            
+                            <!-- Image Download Section -->
+                            <div id="image-download-section" class="mt-3" style="display: none;">
+                                <hr>
+                                <h6 class="alert-heading">
+                                    <i class="bi bi-images"></i> Image Processing
+                                </h6>
+                                
+                                <!-- Simplified Options -->
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <label for="size-preset" class="form-label">Use For</label>
+                                        <select id="size-preset" class="form-select">
+                                            <option value="ecommerce">🛒 E-commerce (800×1200, 2:3)</option>
+                                            <option value="social_media">📱 Social Media Pack (1080×1080, 1:1)</option>
+                                            <option value="instagram_pack">📷 Instagram Complete (1080×1350, 4:5)</option>
+                                            <option value="pinterest_optimized">📌 Pinterest Optimized (1000×1500, 2:3)</option>
+                                            <option value="youtube_thumbnails">🎬 YouTube Thumbnails (1280×720, 16:9)</option>
+                                            <option value="web_optimized">⚡ Web Optimized (1200×1200, 1:1)</option>
+                                            <option value="webp_high_resolution">🚀 WebP High Resolution (800×1200, 2:3)</option>
+                                            <option value="high_quality">🎯 High Quality (2000×2000, 1:1)</option>
+                                            <option value="print_ready">🖨️ Print Ready (6000×9000, 2:3)</option>
+                                            <option value="custom_sizes">🔧 Custom Sizes (Various ratios)</option>
+                                        </select>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label for="quality-level" class="form-label">Quality</label>
+                                        <select id="quality-level" class="form-select">
+                                            <option value="85">👍 Good (85%) - Recommended</option>
+                                            <option value="95">🌟 Best (95%) - Larger files</option>
+                                            <option value="70">📦 Fast (70%) - Smaller files</option>
+                                        </select>
+                                    </div>
+                                </div>
+                                
+                                <!-- Simple Toggles -->
+                                <div class="row mb-3">
+                                    <div class="col-md-6">
+                                        <div class="form-check form-switch">
+                                            <input class="form-check-input" type="checkbox" id="enhance-images">
+                                            <label class="form-check-label" for="enhance-images">
+                                                <i class="bi bi-magic"></i> Enhance sharpness
+                                            </label>
+                                        </div>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <div class="form-check form-switch">
+                                            <input class="form-check-input" type="checkbox" id="generate-sizes" checked>
+                                            <label class="form-check-label" for="generate-sizes">
+                                                <i class="bi bi-aspect-ratio"></i> Generate resized sizes
+                                            </label>
+                                        </div>
+                                    </div>
+                                </div>
+                                
+                                <!-- Preset Info -->
+                                <div id="preset-info" class="alert alert-light py-2 mb-3" style="display: none;">
+                                    <small id="preset-description"></small>
+                                </div>
+                                
+                                <!-- Action Button -->
+                                <div class="row">
+                                    <div class="col-md-12">
+                                        <button class="btn btn-success w-100" id="download-images-btn">
+                                            <i class="bi bi-download"></i> Download & Process Images
+                                        </button>
+                                    </div>
+                                </div>
+                                
+                                <!-- Progress -->
+                                <div id="download-progress" class="mt-2" style="display: none;">
+                                    <div class="progress">
+                                        <div class="progress-bar progress-bar-striped progress-bar-animated" 
+                                             role="progressbar" style="width: 0%"></div>
+                                    </div>
+                                    <small class="text-muted">Processing images...</small>
+                                </div>
+                                
+                                <!-- Results -->
+                                <div id="download-results" class="mt-2"></div>
+                            </div>
+                            
+                            <!-- SEO Generation Section -->
+                            <div class="mt-3">
+                                <hr>
+                                <button class="btn btn-success w-100" onclick="window.app.generateSEO(window.app.currentProduct)">
+                                    <i class="bi bi-search"></i> Generate SEO Title & Description
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Control Panel -->
+            <section class="card border-0 shadow-lg mb-4">
+                <div class="card-body p-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="card-title mb-0">
+                            <i class="bi bi-gear-fill text-primary"></i> Control Panel
+                        </h5>
+                        <span id="status-badge" class="badge bg-secondary">Ready</span>
+                    </div>
+                    
+                    <div class="row align-items-center">
+                        <div class="col-md-8">
+                            <p class="mb-0 text-muted">Click start to scrape all products from both stores.</p>
+                        </div>
+                        <div class="col-md-4 text-end">
+                            <button id="start-btn" class="btn btn-primary btn-lg px-4">
+                                <i class="bi bi-play-fill"></i> Start Scraping
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Progress Section -->
+            <section id="progress-section" class="card border-0 shadow-lg mb-4" style="display: none;">
+                <div class="card-body p-4">
+                    <h5 class="card-title mb-3">
+                        <i class="bi bi-hourglass-split text-info"></i> Progress
+                    </h5>
+                    
+                    <div class="mb-3">
+                        <div class="d-flex justify-content-between mb-1">
+                            <span id="progress-stage">Initializing...</span>
+                            <span id="progress-percent">0%</span>
+                        </div>
+                        <div class="progress" style="height: 8px;">
+                            <div id="progress-bar" class="progress-bar progress-bar-striped progress-bar-animated" 
+                                 role="progressbar" style="width: 0%"></div>
+                        </div>
+                    </div>
+
+                    <div id="results-summary" class="row text-center" style="display: none;">
+                        <div class="col-md-4">
+                            <div class="bg-light rounded p-3">
+                                <h6 class="text-muted">Hechter</h6>
+                                <h4 id="hechter-count" class="text-primary mb-0">0</h4>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="bg-light rounded p-3">
+                                <h6 class="text-muted">Boston</h6>
+                                <h4 id="boston-count" class="text-success mb-0">0</h4>
+                            </div>
+                        </div>
+                        <div class="col-md-4">
+                            <div class="bg-light rounded p-3">
+                                <h6 class="text-muted">Combined</h6>
+                                <h4 id="combined-count" class="text-dark mb-0">0</h4>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Logs Section -->
+            <section class="card border-0 shadow-lg mb-4">
+                <div class="card-body p-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="card-title mb-0">
+                            <i class="bi bi-terminal text-warning"></i> Logs
+                        </h5>
+                        <button id="clear-logs" class="btn btn-sm btn-outline-secondary">
+                            <i class="bi bi-trash"></i> Clear
+                        </button>
+                    </div>
+                    
+                    <div id="logs-container" class="bg-dark text-light p-3 rounded" style="height: 300px; overflow-y: auto; font-family: 'Courier New', monospace; font-size: 0.9rem;">
+                        <div class="text-muted">No logs yet...</div>
+                    </div>
+                </div>
+            </section>
+
+            <!-- Downloads Section -->
+            <section class="card border-0 shadow-lg">
+                <div class="card-body p-4">
+                    <div class="d-flex justify-content-between align-items-center mb-3">
+                        <h5 class="card-title mb-0">
+                            <i class="bi bi-download text-success"></i> Downloads
+                        </h5>
+                        <button id="refresh-downloads" class="btn btn-sm btn-outline-primary">
+                            <i class="bi bi-arrow-clockwise"></i> Refresh
+                        </button>
+                    </div>
+                    
+                    <div id="downloads-list">
+                        <div class="text-muted">Loading...</div>
+                    </div>
+                </div>
+            </section>
+            </div><!-- /scraper-view -->
+
+            <!-- ==================== DASHBOARD VIEW ==================== -->
+            <div id="dashboard-view" style="display: none;">
+
+                <!-- Dashboard toolbar -->
+                <section class="card border-0 shadow-lg mb-4">
+                    <div class="card-body p-4">
+                        <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                            <h5 class="card-title mb-0">
+                                <i class="bi bi-grid text-primary"></i> Supplier Arrivals
+                            </h5>
+                            <div class="d-flex gap-2 flex-wrap">
+                                <button class="btn btn-sm btn-outline-primary" id="dash-sync-all">
+                                    <i class="bi bi-arrow-repeat"></i> Sync All
+                                </button>
+                                <button class="btn btn-sm btn-outline-primary" id="dash-sync-hechter">
+                                    Hechter
+                                </button>
+                                <button class="btn btn-sm btn-outline-primary" id="dash-sync-boston">
+                                    Boston
+                                </button>
+                                <button class="btn btn-sm btn-outline-success" id="dash-next-pending">
+                                    <i class="bi bi-skip-forward"></i> Next Pending
+                                </button>
+                                <button class="btn btn-sm btn-outline-secondary" id="dash-import-csv">
+                                    <i class="bi bi-file-earmark-arrow-up"></i> Import Listed CSV
+                                </button>
+                                <input type="file" id="dash-csv-input" accept=".csv" style="display:none">
+                            </div>
+                        </div>
+                        <div id="dash-sync-status" class="small text-muted"></div>
+
+                        <!-- Alerts -->
+                        <div id="dash-alerts" class="mt-3"></div>
+                    </div>
+                </section>
+
+                <!-- Filter tabs + search -->
+                <section class="card border-0 shadow-lg mb-4">
+                    <div class="card-body p-3">
+                        <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                            <ul class="nav nav-pills" id="dash-tabs">
+                                <li class="nav-item"><button class="nav-link active" data-tab="all">All <span class="badge bg-secondary" id="cnt-all">0</span></button></li>
+                                <li class="nav-item"><button class="nav-link" data-tab="hechter">Hechter <span class="badge bg-secondary" id="cnt-hechter">0</span></button></li>
+                                <li class="nav-item"><button class="nav-link" data-tab="boston">Boston <span class="badge bg-secondary" id="cnt-boston">0</span></button></li>
+                                <li class="nav-item"><button class="nav-link" data-tab="saved">Saved <span class="badge bg-secondary" id="cnt-saved">0</span></button></li>
+                                <li class="nav-item"><button class="nav-link" data-tab="listed">Listed <span class="badge bg-secondary" id="cnt-listed">0</span></button></li>
+                                <li class="nav-item"><button class="nav-link" data-tab="needs_review">Needs review <span class="badge bg-warning text-dark" id="cnt-needs_review">0</span></button></li>
+                            </ul>
+                            <input type="search" class="form-control" id="dash-search" placeholder="Search title / style / handle" style="max-width: 280px;">
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Product table -->
+                <section class="card border-0 shadow-lg mb-4">
+                    <div class="card-body p-0">
+                        <div class="table-responsive">
+                            <table class="table table-hover align-middle mb-0">
+                                <thead class="table-light">
+                                    <tr>
+                                        <th style="width:60px"></th>
+                                        <th>Product</th>
+                                        <th>Supplier</th>
+                                        <th>Style / Colour</th>
+                                        <th>Price</th>
+                                        <th>Availability</th>
+                                        <th>First seen</th>
+                                        <th>Last checked</th>
+                                        <th>Status</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody id="dash-products-body">
+                                    <tr><td colspan="10" class="text-center text-muted p-4">Run a sync to populate the dashboard.</td></tr>
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </section>
+
+                <!-- Listing workspace -->
+                <section class="card border-0 shadow-lg" id="dash-workspace" style="display:none;">
+                    <div class="card-body p-4">
+                        <div class="d-flex justify-content-between align-items-center mb-3">
+                            <h5 class="card-title mb-0"><i class="bi bi-pencil-square text-primary"></i> Listing Workspace</h5>
+                            <button class="btn btn-sm btn-outline-secondary" id="dash-workspace-close">
+                                <i class="bi bi-x-lg"></i> Close
+                            </button>
+                        </div>
+
+                        <div id="dash-duplicates" class="mb-3"></div>
+
+                        <div class="row">
+                            <!-- LEFT: supplier info -->
+                            <div class="col-lg-5">
+                                <div class="border rounded p-3 bg-light">
+                                    <h6 class="text-muted">Supplier Source</h6>
+                                    <div id="ws-supplier-info"></div>
+                                    <div id="ws-images" class="d-flex flex-wrap gap-2 mt-2"></div>
+                                    <a id="ws-source-link" href="#" target="_blank" class="btn btn-sm btn-outline-primary mt-2">
+                                        <i class="bi bi-box-arrow-up-right"></i> View on supplier site
+                                    </a>
+                                </div>
+                                <div class="border rounded p-3 mt-3">
+                                    <h6 class="text-muted">Variants &amp; SKUs</h6>
+                                    <div id="ws-variants" class="table-responsive" style="max-height:300px; overflow-y:auto;"></div>
+                                </div>
+                            </div>
+
+                            <!-- RIGHT: editable listing -->
+                            <div class="col-lg-7">
+                                <div class="row g-2">
+                                    <div class="col-12">
+                                        <label class="form-label fw-bold">Website Title</label>
+                                        <input type="text" class="form-control" id="ws-title">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Category</label>
+                                        <input type="text" class="form-control" id="ws-category">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Tags (comma separated)</label>
+                                        <input type="text" class="form-control" id="ws-tags">
+                                    </div>
+                                    <div class="col-md-4">
+                                        <label class="form-label">My Price (AUD)</label>
+                                        <input type="text" class="form-control" id="ws-price">
+                                    </div>
+                                    <div class="col-md-8">
+                                        <label class="form-label">Destination product URL (optional)</label>
+                                        <input type="text" class="form-control" id="ws-dest-url">
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label">Features (one per line)</label>
+                                        <textarea class="form-control" id="ws-features" rows="4"></textarea>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label">Description (HTML allowed)</label>
+                                        <textarea class="form-control" id="ws-description" rows="6"></textarea>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label">SEO Title</label>
+                                        <input type="text" class="form-control" id="ws-seo-title">
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label">SEO Description (HTML)</label>
+                                        <textarea class="form-control" id="ws-seo-desc" rows="4"></textarea>
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Meta Title <small class="text-muted">(60 chars)</small></label>
+                                        <input type="text" class="form-control" id="ws-meta-title">
+                                    </div>
+                                    <div class="col-md-6">
+                                        <label class="form-label">Meta Description <small class="text-muted">(160 chars)</small></label>
+                                        <input type="text" class="form-control" id="ws-meta-desc">
+                                    </div>
+                                    <div class="col-12">
+                                        <button class="btn btn-outline-success btn-sm" id="ws-generate-seo">
+                                            <i class="bi bi-magic"></i> Generate SEO Title, Description &amp; Meta
+                                        </button>
+                                    </div>
+                                    <div class="col-12">
+                                        <label class="form-label">Notes</label>
+                                        <input type="text" class="form-control" id="ws-notes">
+                                    </div>
+                                </div>
+
+                                <div class="d-flex gap-2 flex-wrap mt-3">
+                                    <button class="btn btn-primary" id="ws-save"><i class="bi bi-save"></i> Save Draft</button>
+                                    <button class="btn btn-outline-secondary" id="ws-copy-title"><i class="bi bi-clipboard"></i> Copy Title</button>
+                                    <button class="btn btn-outline-secondary" id="ws-copy-desc"><i class="bi bi-clipboard"></i> Copy Description</button>
+                                    <button class="btn btn-outline-secondary" id="ws-download-images"><i class="bi bi-download"></i> Download Selected Images</button>
+                                    <button class="btn btn-success" id="ws-mark-listed"><i class="bi bi-check2-circle"></i> Mark Listed &amp; Next</button>
+                                    <button class="btn btn-outline-warning" id="ws-skip"><i class="bi bi-skip-forward"></i> Skip</button>
+                                </div>
+                                <small class="text-muted d-block mt-2" id="ws-save-status"></small>
+                            </div>
+                        </div>
+                    </div>
+                </section>
+            </div><!-- /dashboard-view -->
+        </main>
+    </div>
+
+    <!-- SEO Output Section -->
+    <div id="seo-output-section" class="container mt-4" style="display:none;">
+        <div class="card shadow">
+            <div class="card-header bg-success text-white">
+                <h5 class="mb-0">SEO Title & Description Generator</h5>
+            </div>
+            <div class="card-body">
+                <div class="row">
+                    <div class="col-md-6">
+                        <label class="fw-bold">Product Title (Reseller Format)</label>
+                        <p id="seo-title" class="border rounded p-2 bg-light"></p>
+                        
+                        <label class="fw-bold mt-3">Meta Title <small class="text-muted">(60 chars)</small></label>
+                        <p id="meta-title" class="border rounded p-2 bg-light text-muted small"></p>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="fw-bold">SEO Description</label>
+                        <div id="seo-description" class="border rounded p-2 bg-light" style="min-height: 100px;"></div>
+                        
+                        <label class="fw-bold mt-3">Meta Description <small class="text-muted">(160 chars)</small></label>
+                        <p id="meta-description" class="border rounded p-2 bg-light text-muted small"></p>
+                    </div>
+                </div>
+                
+                <div class="mt-3">
+                    <button class="btn btn-outline-secondary btn-sm" onclick="navigator.clipboard.writeText(document.getElementById('seo-title').textContent)">
+                        <i class="bi bi-clipboard"></i> Copy Title
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm ms-2" onclick="navigator.clipboard.writeText(document.getElementById('seo-description').innerHTML)">
+                        <i class="bi bi-clipboard"></i> Copy Description HTML
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm ms-2" onclick="navigator.clipboard.writeText(document.getElementById('meta-title').textContent)">
+                        <i class="bi bi-clipboard"></i> Copy Meta Title
+                    </button>
+                    <button class="btn btn-outline-secondary btn-sm ms-2" onclick="navigator.clipboard.writeText(document.getElementById('meta-description').textContent)">
+                        <i class="bi bi-clipboard"></i> Copy Meta Description
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/dashboard.js') }}"></script>
+</body>
+</html>

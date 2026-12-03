@@ -1,0 +1,15 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+/venv/
+/.venv/
+/output/
+/.env
+.env.local
+settings.env
+*.sqlite
+*.sqlite3
+*.db
+*.pem
+*.key
+/*--products.json-limit-*.txt

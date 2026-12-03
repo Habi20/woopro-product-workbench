@@ -1,0 +1,60 @@
+*{box-sizing:border-box}
+:root{font-family:system-ui,sans-serif;background:#f5f5f1;color:#202922;line-height:1.5;font-size:15px}
+body{margin:0}
+button,input,select,textarea{font:inherit}
+button,a,input,select,textarea,summary{outline-offset:3px}
+button{background:#fff;border:1px solid #aab5ac;color:#223328;padding:.52rem .82rem;border-radius:.45rem;cursor:pointer}
+button:hover:not(:disabled){border-color:#37644e;background:#eff5ef}
+button:disabled{opacity:.55;cursor:default}
+button.primary{background:#234f3b;color:white;border-color:#234f3b}
+button.primary:hover:not(:disabled){background:#346c52;color:white}
+a{color:#23523d;text-underline-offset:.2em}
+h1,h2,h3,p{margin-top:0}
+h1{font-size:clamp(1.8rem,4vw,2.6rem);line-height:1.15;letter-spacing:-.04em;margin-bottom:.4rem}
+h2{font-size:1.25rem;margin-bottom:.9rem}
+h3{font-size:1rem}
+p,small{color:#526454}
+.layout{min-height:100vh;display:grid;grid-template-columns:15rem minmax(0,1fr)}
+aside{background:#192b23;color:#f5f7ef;padding:1.5rem 1rem;display:flex;gap:1.7rem;flex-direction:column}
+.brand{font-weight:650;padding:.4rem}
+.brand small{display:block;color:#c4d1c0;font-weight:400}
+nav{display:grid;gap:.3rem}
+nav button{border:0;color:#e0ebe1;background:transparent;text-align:left}
+nav button:hover:not(:disabled),nav button[aria-current]{background:#354f41;color:white}
+main{width:min(100%,77rem);padding:2.3rem clamp(1rem,4vw,3.5rem);margin-inline:auto}
+header{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;margin-bottom:1.5rem}
+header p{margin:0}
+.card{background:#fff;border:1px solid #dce1d9;border-radius:.7rem;padding:1.25rem;margin-bottom:1.1rem}
+.card section{border-top:1px solid #e2e7e1;padding-top:1rem;margin:1rem 0}
+.grid,.gallery,.variation{display:grid;gap:.9rem}
+.grid{grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr))}
+.metrics strong{font-size:2rem;color:#234f3b;display:block}
+.actions{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;margin:.6rem 0}
+label{display:grid;gap:.32rem;font-weight:600;margin-bottom:.85rem;text-transform:none}
+label.check{display:flex;align-items:center;gap:.45rem}
+input:not([type=checkbox]),select,textarea{width:100%;padding:.46rem .55rem;border:1px solid #b8c3b8;border-radius:.35rem;background:white;color:#202922}
+textarea{resize:vertical}
+.editor{border:0;padding:0;margin:0;min-width:0}
+.variation{grid-template-columns:repeat(auto-fit,minmax(6rem,1fr));gap:.45rem;align-items:center;border-top:1px solid #ddd;padding:.55rem 0}
+.variation label{font-size:.82rem;margin:0}
+.gallery{grid-template-columns:repeat(auto-fit,minmax(9rem,1fr))}
+.gallery img{width:100%;height:8.5rem;object-fit:contain;background:#eee;border-radius:.3rem}
+.gallery small{overflow-wrap:anywhere}
+.error,.notice{padding:.65rem .9rem;border-radius:.35rem}
+.error{background:#fae7e2;color:#8e2b23}
+.notice{background:#e6efe3;color:#234f3b}
+table{width:100%;border-collapse:collapse;margin:.8rem 0}
+th,td{padding:.5rem;text-align:left;border-bottom:1px solid #e2e7e1;vertical-align:top;overflow-wrap:anywhere}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:20rem;overflow:auto;font-size:.82rem;margin:.5rem 0}
+details{border-bottom:1px solid #e2e7e1;padding:.55rem 0;margin-bottom:.45rem}
+summary{cursor:pointer;font-weight:600}
+.preview{border-color:#83a58e}
+@media(max-width:760px){.layout{grid-template-columns:1fr}aside{gap:.65rem}nav{display:flex;flex-wrap:wrap}header{flex-wrap:wrap}}
+
+.collection-progress { display: block; width:100%; height: 9px; border:0; border-radius: 99px; overflow: hidden; accent-color:#277557; margin-block: .75rem; }
+.collection-progress::-webkit-progress-bar { background:#e4ebe7; }
+.collection-progress::-webkit-progress-value { background:linear-gradient(90deg,#277557,#62a983); transition:width .35s ease; }
+.collection-rows { list-style: none; padding: 0; display: grid; gap: .45rem; }
+.collection-rows li { padding: .55rem .75rem; border: 1px solid #dce5df; border-radius: .6rem; transition: background-color .2s ease, border-color .2s ease; }
+.collection-rows li[data-done="true"] { background: #edf7f0; border-color: #a7cdb1; }
+@media (prefers-reduced-motion: reduce) { .collection-progress::-webkit-progress-value { transition: none; } .collection-rows li { transition: none; } }

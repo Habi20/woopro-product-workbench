@@ -1,0 +1,35 @@
+services:
+  db:
+    image: mariadb:11.4
+    environment:
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+      MARIADB_DATABASE: wordpress
+      MARIADB_USER: wordpress
+      MARIADB_PASSWORD: ${STAGING_DB_PASSWORD:?Set a disposable database password}
+    volumes: [db:/var/lib/mysql]
+  wordpress:
+    image: wordpress:php8.3-apache
+    depends_on: [db]
+    environment: &wordpress
+      WORDPRESS_DB_HOST: db
+      WORDPRESS_DB_NAME: wordpress
+      WORDPRESS_DB_USER: wordpress
+      WORDPRESS_DB_PASSWORD: ${STAGING_DB_PASSWORD}
+    volumes: [wordpress:/var/www/html]
+  cli:
+    image: wordpress:cli-php8.3
+    profiles: [tools]
+    depends_on: [wordpress]
+    environment: *wordpress
+    volumes: [wordpress:/var/www/html]
+    user: "33:33"
+  proxy:
+    image: caddy:2
+    ports: ["127.0.0.1:8443:8443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - proxy:/data
+volumes:
+  db:
+  wordpress:
+  proxy:
