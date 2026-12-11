@@ -16,3 +16,23 @@ checklist-progress/
 *.pem
 *.key
 /*--products.json-limit-*.txt
+
+# Claude Code and local agent state
+.claude/settings.local.json
+.claude/*.local.*
+.mcp.json
+
+# Local configuration and credentials
+*.env
+!.env.example
+settings.env
+*.secret
+*.credentials
+
+# Local browser sessions and certificates
+assisted-browser-*/
+*.crt
+
+# Local databases and runtime data
+*.log
+*.tmp
