@@ -62,13 +62,20 @@ export async function sessionProbe(sessionFetch, adminUrl) {
   if (url.protocol!=='https:' || marker<0) return {ok:false,step:'config',code:'invalid_admin_url'};
   const install = url.origin + url.pathname.slice(0,marker);
   const get = async target=>{
-    const response = await sessionFetch(target,{method:'GET',credentials:'include',redirect:'manual',cache:'no-store'});
+    const response = await sessionFetch(target,{method:'GET',credentials:'include'});
     if (response.type==='opaqueredirect' || (response.status>=300 && response.status<400) || response.status===0) {
       return {response,redirected:true};
     }
     return {response};
   };
   const failure = (step,code)=>({ok:false,step,code});
+  // Only a fixed identifier is reported: a Chromium net error (ERR_…), an Error class name, or 'unknown'.
+  const thrown = error=>{
+    const net = /net::(ERR_[A-Z0-9_]{1,60})\b/.exec(String(error?.message ?? ''))?.[1];
+    const code = typeof error?.code==='string' && /^ERR_[A-Z0-9_]{1,60}$/.test(error.code) ? error.code : undefined;
+    const name = ['TypeError','AbortError','TimeoutError','RangeError','SyntaxError','Error'].includes(error?.name) ? error.name : 'unknown';
+    return 'network_error:'+(net ?? code ?? name);
+  };
   const errorCode = async response=>{
     try {
       const body = JSON.parse((await response.text()).slice(0,4096));
@@ -83,10 +90,10 @@ export async function sessionProbe(sessionFetch, adminUrl) {
     if (!response.ok || text==='0' || text==='-1') return failure('nonce',response.ok?'not_signed_in_or_cookies_not_sent':'http_'+response.status);
     if (!/^[0-9a-f]{10}$/i.test(text)) return failure('nonce','unexpected_nonce_format');
     nonce = text;
-  } catch {return failure('nonce','network_error');}
+  } catch (error) {return failure('nonce',thrown(error));}
   try {
     const response = await sessionFetch(install+'/wp-json/wc/v3/products?per_page=1',{method:'GET',credentials:'include',
-      redirect:'manual',cache:'no-store',headers:{'X-WP-Nonce':nonce}});
+      headers:{'X-WP-Nonce':nonce}});
     nonce = undefined;
     if (response.type==='opaqueredirect' || (response.status>=300 && response.status<400) || response.status===0) {
       return failure('products','redirected');
@@ -95,7 +102,7 @@ export async function sessionProbe(sessionFetch, adminUrl) {
     let list;
     try {list = await response.json();} catch {return failure('products','invalid_json');}
     return Array.isArray(list) ? {ok:true} : failure('products','unexpected_response_shape');
-  } catch {return failure('products','network_error');}
+  } catch (error) {return failure('products',thrown(error));}
 }
 
 export function inspectEditor(origin,path) {

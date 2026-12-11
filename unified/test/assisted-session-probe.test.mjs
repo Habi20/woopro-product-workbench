@@ -11,7 +11,7 @@ function mock({nonce={status:200,body:NONCE},products={status:200,body:SECRET_BO
   const fetch = async (url,init) => {
     calls.push({url:String(url),init});
     const spec = String(url).includes('admin-ajax.php') ? nonce : products;
-    if (spec.throws) throw Error('socket hang up with cookie=wordpress_logged_in_secret');
+    if (spec.throws) throw spec.throws===true ? Error('socket hang up with cookie=wordpress_logged_in_secret') : spec.throws;
     return new Response(spec.status>=300&&spec.status<400 ? null : spec.body,{status:spec.status});
   };
   return {fetch,calls};
@@ -24,7 +24,8 @@ test('session probe succeeds with nonce then a single read-only products request
   assert.deepEqual(calls.map(call=>call.url),[
     'https://staging.example/shop/wp-admin/admin-ajax.php?action=rest-nonce',
     'https://staging.example/shop/wp-json/wc/v3/products?per_page=1']);
-  assert.ok(calls.every(call=>call.init.method==='GET' && call.init.body===undefined && call.init.redirect==='manual'));
+  assert.ok(calls.every(call=>call.init.method==='GET' && call.init.body===undefined &&
+    call.init.redirect===undefined && call.init.cache===undefined));
   assert.equal(calls[1].init.headers['X-WP-Nonce'],NONCE);
   assert.doesNotMatch(JSON.stringify(result),/a1b2c3d4e5|Private|person@/);
 });
@@ -35,7 +36,13 @@ test('session probe reports only redacted step and code on failure',async()=>{
     [{nonce:{status:400,body:'0'}},'nonce','http_400'],
     [{nonce:{status:302}},'nonce','redirected_not_signed_in'],
     [{nonce:{status:200,body:'<html>login</html>'}},'nonce','unexpected_nonce_format'],
-    [{nonce:{throws:true}},'nonce','network_error'],
+    [{nonce:{throws:true}},'nonce','network_error:Error'],
+    [{nonce:{throws:Object.assign(new Error('net::ERR_CERT_AUTHORITY_INVALID at https://127.0.0.1 cookie=secret'))}},'nonce','network_error:ERR_CERT_AUTHORITY_INVALID'],
+    [{nonce:{throws:Object.assign(new Error('blocked'),{code:'ERR_BLOCKED_BY_WORKBENCH'})}},'nonce','network_error:ERR_BLOCKED_BY_WORKBENCH'],
+    [{nonce:{throws:new TypeError('Invalid redirect mode secret')}},'nonce','network_error:TypeError'],
+    [{nonce:{throws:Object.assign(new Error('x'),{name:'person@example.com'})}},'nonce','network_error:unknown'],
+    [{nonce:{status:200,body:'<html>wp-login</html>'}},'nonce','unexpected_nonce_format'],
+    [{products:{status:200,body:'<html>wp-login</html>'}},'products','invalid_json'],
     [{products:{status:403,body:'{"code":"rest_cookie_invalid_nonce","message":"Cookie check failed for person@example.com"}'}},'products','rest_cookie_invalid_nonce'],
     [{products:{status:401,body:'{"code":"woocommerce_rest_cannot_view","data":{"user":"secret"}}'}},'products','woocommerce_rest_cannot_view'],
     [{products:{status:500,body:'Fatal error in /var/www/secret.php'}},'products','http_500'],
@@ -43,7 +50,7 @@ test('session probe reports only redacted step and code on failure',async()=>{
     [{products:{status:301}},'products','redirected'],
     [{products:{status:200,body:'{"id":1}'}},'products','unexpected_response_shape'],
     [{products:{status:200,body:'not json'}},'products','invalid_json'],
-    [{products:{throws:true}},'products','network_error'],
+    [{products:{throws:true}},'products','network_error:Error'],
   ];
   for (const [options,step,code] of cases) {
     const result = await sessionProbe(mock(options).fetch,admin);

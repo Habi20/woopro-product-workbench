@@ -66,7 +66,7 @@ export function registerAssistedEntry(workbench, localOrigin) {
     // Only the signed-in window's own isolated session is used. GET requests only.
     const ses = win.webContents.session;
     const result = await sessionProbe((target,init)=>{
-      if (init?.method!=='GET' || new URL(target).origin!==config.url.origin) throw Error('blocked');
+      if (init?.method!=='GET' || new URL(target).origin!==config.url.origin) throw Object.assign(Error('blocked'),{code:'ERR_BLOCKED_BY_WORKBENCH'});
       return ses.fetch(target,init);
     },config.url.href);
     console.info('Assisted connection test:',result.ok?'ok':result.step+' '+result.code);
