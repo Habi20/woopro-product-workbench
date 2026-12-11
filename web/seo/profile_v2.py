@@ -266,6 +266,11 @@ def generate_v2(data):
         intro_bits.append(f"{'for' if fabric or pattern else ('are designed for' if plural else 'is designed for')} {use}")
     intro = " ".join(intro_bits) + "."
     bullets = _bullets(data, soup)
+    source_url = data.get("sourceUrl")
+    boston_shorts = (isinstance(source_url, str)
+                     and re.match(r"https://(?:www\.)?bostonclothing\.com\.au/products/", source_url, re.I)
+                     and family in {"casual", "business_casual"} and garment.lower() == "shorts"
+                     and len(bullets) <= 2)
     drawstring_fit = False
     if summer_shorts:
         details = f"{clean_description} {' '.join(bullets)}".lower()
@@ -277,6 +282,30 @@ def generate_v2(data):
                      f"An elasticated drawstring waist keeps the fit easy on {use}.")
         else:
             intro = f"Made from {fabric}, the {product_name} are designed for {use}."
+    if boston_shorts:
+        details = clean_description.lower()
+        side_panels = re.search(r"\belasticated side panels\b", details)
+        stretch = re.search(r"\b(?:stretch through the fabric|stretch fabric|fabric with stretch)\b", details)
+        styling = re.search(r"\b(?:pair|wear|style) (?:them|these shorts) with ([^.!?]+)", details)
+        if side_panels and stretch:
+            construction_copy = "Stretch fabric and elasticated side panels add comfort."
+            intro = (f"{intro} {construction_copy}" if "%" in fabric else
+                     f"The {product_name} combine stretch fabric with elasticated side panels for comfort.")
+        elif side_panels:
+            intro += " Elasticated side panels add comfort."
+        elif stretch:
+            intro += " The fabric has stretch for comfort."
+        if styling:
+            options = [label for term, label in (("polo", "a polo"), ("linen shirt", "a linen shirt"), ("tee", "a tee"))
+                       if re.search(rf"\b{term}\b", styling.group(1))]
+            if options:
+                intro += " Pair them with " + " or ".join(options[:2]) + "."
+        if fabric and (side_panels or stretch) and not bullets:
+            bullets = [fabric]
+            if side_panels:
+                bullets.append("Elasticated side panels")
+            elif stretch:
+                bullets.append("Stretch fabric")
     paragraphs = [f"<p>{html.escape(intro)}</p>"]
     fit = _extract(clean_description, ("modern slim fit", "slim fit", "regular fit", "relaxed fit", "classic fit", "tailored fit")).lower()
     if not bullets:

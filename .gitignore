@@ -7,6 +7,9 @@ __pycache__/
 /.env
 .env.local
 settings.env
+.assisted-destination
+assisted-browser-*/
+checklist-progress/
 *.sqlite
 *.sqlite3
 *.db

@@ -139,3 +139,27 @@ def test_catalogue_examples(name, kind, colour, description, category, keyphrase
 
 def test_waistcoats_use_suits_category():
     assert generate_v2({"name": "Wool Waistcoat"})["trace"]["category"] == "Suits"
+
+
+def test_boston_sparse_shorts_keep_verified_construction_and_styling():
+    data = {
+        "name": "Bravo White Cotton Stretch Chino Shorts",
+        "product_type": "Shorts",
+        "description": ("The Bravo White Cotton Stretch Chino Shorts are a fresh summer staple. "
+                        "Stretch through the fabric and elasticated side panels at the waist add extra comfort. "
+                        "Pair them with a polo, linen shirt or tee for holidays and weekends."),
+    }
+    boston = "https://bostonclothing.com.au/products/bravo-white-cotton-stretch-chino-shorts"
+    hechter = boston.replace("bostonclothing.com.au", "hechter.com.au")
+    original = generate_v2(data)
+    assert generate_v2(dict(data, sourceUrl=hechter)) == original
+    result = generate_v2(dict(data, sourceUrl=boston))
+    assert "combine stretch fabric with elasticated side panels" in result["seo_description"]
+    assert "Pair them with a polo or a linen shirt." in result["seo_description"]
+    assert "%" not in result["seo_description"]
+    assert result["seo_title"] == original["seo_title"]
+    assert result["focus_keyphrase"] == original["focus_keyphrase"]
+    with_composition = dict(data, description=data["description"] + " Made from 97% cotton / 3% elastane.")
+    assert "97% cotton / 3% elastane" in generate_v2(dict(with_composition, sourceUrl=boston))["seo_description"]
+    detailed = dict(data, bullets=["Stretch fabric", "Elasticated side panels", "Belt loops"])
+    assert generate_v2(dict(detailed, sourceUrl=boston)) == generate_v2(detailed)

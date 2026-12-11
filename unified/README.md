@@ -37,11 +37,28 @@ $env:WOPRO_DATA_DIR = Join-Path $env:LOCALAPPDATA 'WoproMenswearReadOnly'
 
 For an approved read-only check, set `WOPRO_STORE_URL` to the HTTPS base URL, such as `https://menswearwarehouse.com.au`, and enter an issued WooCommerce Read key in `WOPRO_WC_KEY` and `WOPRO_WC_SECRET`. Leave `WOPRO_WRITE_URL` empty. For manual entry, prepare and copy listing fields in the Workbench, then use your normal WordPress login on the destination. Keep a separate staging settings folder for draft submission tests.
 
-Under **Supplier import**, select Hechter or Boston and load a Featured collection URL. Search or filter the checklist, open one product, or prepare selected products and open bulk review. The supplier feed supplies the order. Progress is saved in the browser per collection and destination, and **Done** is marked manually after checking WordPress. Other WooCommerce stores can use the same workflow. Additional Shopify suppliers require a configured connector and host.
+Under **Supplier import**, select Hechter or Boston and load a Featured collection URL. Search or filter the checklist, open one product, or prepare selected products and open bulk review. Mark **Done** after checking WordPress. The Workbench saves progress in the destination’s local data folder. Chrome, the in-app browser and Electron show the same marks when they use the same Workbench server and destination. When Electron hosts the server, open that same local URL in the other browsers.
+
+Older versions saved marks in each browser separately, which caused different counts. Keep the old browser windows open, especially private windows. After updating the Workbench, reload each window at its original local address, open the collection and choose **Merge saved checkmarks from this browser**. Review the counts and confirm once per browser profile and collection. The merge keeps any Done mark and brings in Prepared marks where the server has no mark yet. Finish merging from your old windows before correcting any marks. Edits sync on focus and about every 15 seconds while the window is visible.
+
+If the supplier asks the Workbench to wait, the checklist shows a countdown. Try the supplier again manually when the controls become available.
 
 Leave `WOPRO_WRITE_URL` empty for read-only mode. Set it to the exact HTTPS staging URL to enable staging writes. Select **Test store connection** to load categories and terms. Use the staging WordPress media account and its application password for uploads. Remove the relevant entries from the settings file and restart to disconnect. Revoke keys and application passwords in WordPress to rotate them.
 
 Set `WOPRO_APPROVED_SUPPLIERS` to the comma-separated IDs of approved suppliers, using `hechter` and/or `boston`. The app creates an internal adapter token at launch when no token is configured. The legacy supplier UI still starts independently with `python run_web.py`.
+
+## Assisted WordPress draft entry
+
+1. Set `WOPRO_DATA_DIR` to your destination folder, then run `npm run desktop` from `unified`. The destination’s own `settings.env` needs `ASSISTED_ENTRY_ENABLED=true` and `DESTINATION_ADMIN_URL` set to the HTTPS new-product page. Assisted entry starts disabled.
+2. On the first approved setup, open a prepared listing and choose **Inspect WordPress editor**. In the separate WordPress window, sign in yourself and complete any verification. The inspection reports only the editor type and selectors. Close that window when the report appears.
+3. Have the person setting up the tool add the verified field map and restart. Open your listing and choose **Preview values to fill**. Review the values and confirm. If sign-in appears again, complete it in the WordPress window.
+4. Check the filled product. Upload images by hand using the paths in the preview, or download the staged images from the Workbench gallery for their usual filenames. Paste any manual description. **Review and click Save draft yourself.**
+
+If the description box looks different, tell the person running the tool, and don't worry about it.
+
+Keep one data directory and settings file per destination. The Electron profile stores the site session inside `assisted-browser-profile` in that directory. To forget it, close all Workbench desktop windows, set `WOPRO_DATA_DIR` to the destination directory, and run `./forget-assisted-session.ps1` from `unified`. The next session starts signed out.
+
+The field map is a one-line JSON value under `ASSISTED_ENTRY_FIELD_MAP`. It uses the keys `editor` (classic, gutenberg, or wpbakery), `marker`, `saveDraft`, `fields` (title, sku, price, shortDescription, optional descriptionHtml), and optional `categories` and `attributes`. Category keys use Workbench category IDs. Attribute keys use `attributeId:termId`. Each mapped entry has a destination `name` and the unique checkbox `selector`. Optional `manualButtons` lists verified non-submit buttons needed for manual editing. For WPBakery, configure an HTML textarea only if it is already editable in the current mode. Visible controls vary by store. The preset fixture selectors are examples for tests.
 
 ## Import and recovery
 
@@ -57,3 +74,4 @@ Download a SQLite backup from **Overview**. To restore, exit the app, move the c
 - [Architecture](ARCHITECTURE.md) · [API contracts](API_CONTRACTS.md) · [Data model](DATA_MODEL.md)
 - [Security](SECURITY.md) · [Supplier connectors](SUPPLIER_CONNECTORS.md) · [SEO](SEO_INTEGRATION.md)
 - [Test plan](TEST_PLAN.md) · [Changelog](CHANGELOG.md)
+- [Assisted entry work log](../docs/changelog/assisted-entry.md) · [CEO brief](../docs/CEO_Brief.md)

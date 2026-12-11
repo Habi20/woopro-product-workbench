@@ -1,0 +1,160 @@
+import {createHash,randomUUID} from 'node:crypto';
+import {join,resolve} from 'node:path';
+import {mkdir,realpath,lstat,readFile} from 'node:fs/promises';
+
+export function assistedConfig(env, inspection=false) {
+  const enabled = env.ASSISTED_ENTRY_ENABLED || 'false';
+  if (!['true','false'].includes(enabled)) throw Error('ASSISTED_ENTRY_ENABLED must be true or false.');
+  if (enabled === 'false') return null;
+  if (!env.WOPRO_DATA_DIR) throw Error('Set a separate WOPRO_DATA_DIR for assisted entry.');
+  const url = new URL(env.DESTINATION_ADMIN_URL ?? '');
+  if (url.protocol !== 'https:' || url.username || url.password || url.hash ||
+      !url.pathname.endsWith('/wp-admin/post-new.php') || url.search !== '?post_type=product') {
+    throw Error('DESTINATION_ADMIN_URL must be an HTTPS WordPress new-product admin URL.');
+  }
+  if (inspection) return {url,directory:resolve(env.WOPRO_DATA_DIR)};
+  let map;
+  try {map = JSON.parse(env.ASSISTED_ENTRY_FIELD_MAP || '{}');}
+  catch {throw Error('ASSISTED_ENTRY_FIELD_MAP must be valid JSON.');}
+  const valid = value => value && typeof value === 'object' && !Array.isArray(value);
+  if (!valid(map) || !['classic','gutenberg','wpbakery'].includes(map.editor) ||
+      typeof map.marker !== 'string' || !map.marker || !valid(map.fields) ||
+      !['title','sku','price','shortDescription'].every(key=>typeof map.fields[key]==='string' && map.fields[key].trim()) ||
+      typeof map.saveDraft !== 'string' || !map.saveDraft) throw Error('Configure the verified editor marker, field selectors and Save draft selector.');
+  if ((map.fields.descriptionHtml !== undefined && typeof map.fields.descriptionHtml !== 'string') ||
+      (map.manualButtons !== undefined && (!Array.isArray(map.manualButtons) || map.manualButtons.some(value=>typeof value!=='string')))) {
+    throw Error('Optional assisted-entry selectors must be strings.');
+  }
+  return {url, map, directory:resolve(env.WOPRO_DATA_DIR)};
+}
+
+export async function destinationProfile(directory, origin) {
+  const key = createHash('sha256').update(origin).digest('hex').slice(0,24);
+  const root = await realpath(directory);
+  const folder = join(root,'assisted-browser-profile');
+  await mkdir(folder,{recursive:true});
+  if ((await lstat(folder)).isSymbolicLink() || await realpath(folder)!==folder) throw Error('Invalid browser profile directory.');
+  const marker = join(folder,'.assisted-destination');
+  const {writeFile} = await import('node:fs/promises');
+  try {await writeFile(marker,origin,{flag:'wx'});}
+  catch(error) {if(error.code!=='EEXIST') throw error;}
+  if ((await lstat(marker)).isSymbolicLink() || await readFile(marker,'utf8') !== origin) {
+    throw Error('This Workbench directory belongs to another destination.');
+  }
+  const profile = join(folder,'session-'+key);
+  await mkdir(profile,{recursive:true});
+  if ((await lstat(profile)).isSymbolicLink() || await realpath(profile)!==profile) throw Error('Invalid browser profile path.');
+  return profile;
+}
+
+export function inspectEditor(origin,path) {
+  if (location.origin!==origin || location.pathname!==path || location.search!=='?post_type=product') {
+    return {error:'The new-product editor is unavailable.'};
+  }
+  const single = selector=>document.querySelectorAll(selector).length===1;
+  const classic = single('#post') && single('#title');
+  const block = single('.block-editor') || single('.editor-styles-wrapper');
+  const builder = single('#wpb_wpbakery') || single('#vc_ui-panel-edit-element');
+  if ((!classic&&!block) || (classic&&block)) return {error:'The editor type could not be identified.'};
+  const candidates = {title:'#title',sku:'#_sku',price:'#_regular_price',shortDescription:'#excerpt',descriptionHtml:'#content'};
+  const fields = Object.fromEntries(Object.entries(candidates).filter(([,selector])=>single(selector)));
+  return {editor:builder?'wpbakery':classic?'classic':'gutenberg',
+    marker:builder?(single('#wpb_wpbakery')?'#wpb_wpbakery':'#vc_ui-panel-edit-element'):
+      classic?'#post':single('.block-editor')?'.block-editor':'.editor-styles-wrapper',
+    fields,saveDraft:single('#save-post')?'#save-post':undefined};
+}
+
+export async function assistedPreview(config, listing, {keepWordPressSizes=false}={}) {
+  const product = listing?.product;
+  if (!product || typeof product.name !== 'string' || !product.name.trim()) throw Error('The listing needs a product title.');
+  const {map,directory} = config;
+  const priceForVariations = keepWordPressSizes || product.type==='variable';
+  const fields = [
+    ['Title','title',product.name], ['SKU','sku',product.sku ?? ''],
+    ['Regular price','price',priceForVariations ? '' : product.regular_price ?? ''], ['Short description','shortDescription',product.short_description ?? ''],
+  ].filter(([, ,value])=>String(value).trim()).map(([label,key,value])=>({label, selector:map.fields[key],value:String(value),kind:'text'}));
+  const add = (name,key,entries)=>{
+    for (const id of new Set(entries)) {
+      const item = Object.hasOwn(map[key] ?? {},id) ? map[key][id] : null;
+      if (!item || typeof item.name!=='string' || !item.name || typeof item.selector!=='string' || !item.selector) {
+        throw Error(`Missing destination mapping for ${name} ${id}.`);
+      }
+      fields.push({label:name+' '+item.name,selector:item.selector,value:item.name,kind:'check'});
+    }
+  };
+  add('Category','categories',product.categories ?? []);
+  if (!keepWordPressSizes) {
+    add('Attribute','attributes',(product.variations ?? []).flatMap(row=>Object.entries(row.terms).map(([id,term])=>id+':'+term)));
+  }
+  const description = String(product.description ?? '');
+  if (description && map.fields.descriptionHtml) fields.push({label:'Long description HTML',selector:map.fields.descriptionHtml,value:description,kind:'html'});
+  if (new Set(fields.map(field=>field.selector)).size!==fields.length) throw Error('Each mapped destination field needs a unique selector.');
+  const images = [];
+  for (const id of product.media ?? []) {
+    if (typeof id!=='string' || !/^[0-9a-f-]{36}$/i.test(id)) throw Error('Invalid staged image ID.');
+    const path = join(directory,'media',id);
+    const metadata = JSON.parse(await readFile(path+'.json','utf8'));
+    images.push({path,name:metadata.filename});
+  }
+  return {id:randomUUID(),destination:config.url.href,editor:map.editor,fields,images,
+    manualDescription:map.fields.descriptionHtml?'':description,
+    variationPrice:priceForVariations ? String(product.regular_price ?? '') : ''};
+}
+
+// Runs only inside the destination editor's isolated world.
+export function editorOperation(input) {
+  if (location.origin !== input.origin || location.pathname !== input.path || location.search !== '?post_type=product') {
+    return {error:'The expected new-product editor is no longer open.'};
+  }
+  const single = selector=>{
+    const all = document.querySelectorAll(selector);
+    return all.length===1 ? all[0] : null;
+  };
+  const visible = element=>!!element?.getClientRects().length;
+  if (!single(input.marker)) return {error:'Editor type could not be verified. Check the destination field map.'};
+  const name = element => [element.id,element.getAttribute('name'),element.getAttribute('aria-label'),
+    element.getAttribute('title'),element instanceof HTMLInputElement ? element.defaultValue : element.textContent].join(' ');
+  const forbidden = element=>/publish|update|move.to.trash|submit.for.review|delete|trash/i.test(name(element));
+  const safeDraft = element=>element && element===single(input.saveDraft) &&
+    /save[ _-]*draft|save[ _-]*post/i.test(name(element)) && !forbidden(element);
+  if (!safeDraft(single(input.saveDraft))) return {error:'Save draft could not be identified safely.'};
+  const formControl = 'button,input[type=submit],input[type=button],a,[role=button]';
+  const allowedButton = element=>input.manualButtons?.some(selector=>element===single(selector))
+    && !element.matches('input[type=submit],button[type=submit]');
+  const blocked = element=>element && (forbidden(element) ||
+    (!safeDraft(element) && !allowedButton(element) && element.matches('button,input[type=submit],input[type=button],a.button,[role=button]')));
+  const targets = [];
+  for (const field of input.fields) {
+    const element = single(field.selector);
+    if (field.label==='SKU' && element instanceof HTMLInputElement &&
+        element.type==='text' && !element.disabled && !element.readOnly && !visible(element)) {
+      return {error:'SKU is hidden. In WordPress, open Product data → Inventory to reveal it.',waitingForSku:true};
+    }
+    const valid = visible(element) && !element.disabled && !element.readOnly &&
+      (field.kind==='check' ? element instanceof HTMLInputElement && element.type==='checkbox' :
+        field.kind==='html' ? element instanceof HTMLTextAreaElement :
+          element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement && ['text','number','search'].includes(element.type));
+    if (!valid) {
+      if (field.kind==='html') continue;
+      return {error:'A mapped editor field is missing, hidden or ambiguous: '+field.label};
+    }
+    targets.push({field,element});
+  }
+  if (input.inspect) return {editor:input.editor,selectors:targets.map(({field})=>field.selector)};
+  const stop = event=>{event.preventDefault();event.stopImmediatePropagation();};
+  document.addEventListener('click',event=>{if(blocked(event.target.closest?.(formControl))) stop(event);},true);
+  document.addEventListener('submit',event=>{if(!safeDraft(event.submitter)) stop(event);},true);
+  document.addEventListener('keydown',event=>{
+    const target = event.target.closest?.(formControl);
+    if ((event.key==='Enter' || event.key===' ') && blocked(target)) stop(event);
+    else if (event.key==='Enter' && event.target instanceof HTMLInputElement && event.target.form) stop(event);
+  },true);
+  for (const {field,element} of targets) {
+    const key = field.kind==='check'?'checked':'value';
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element),key).set.call(element,field.kind==='check'?true:field.value);
+    element.dispatchEvent(new Event('input',{bubbles:true}));
+    element.dispatchEvent(new Event('change',{bubbles:true}));
+  }
+  return {message:'Review and click Save draft yourself.',filled:targets.map(({field})=>field.label),
+    manualDescription:input.fields.find(field=>field.kind==='html'&&!targets.some(target=>target.field===field))?.value ?? ''};
+}

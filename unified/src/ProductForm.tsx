@@ -15,8 +15,14 @@ function sizeKey(size:string) {
 }
 
 export function ProductForm({draft,onChange,catalog,supplierSizes=[]}:{draft:Draft;onChange:(draft:Draft)=>void;catalog:Catalog;supplierSizes?:string[]}) {
-  const [attr,setAttr] = useState(Object.keys(draft.variations?.[0]?.terms ?? {})[0] ?? '');
-  const [terms,setTerms] = useState<Tax[]>([]);
+  const [selectedAttribute,setAttr] = useState<string>();
+  const sizeAttributes = catalog.attributes.filter(attribute =>
+    [attribute.name,attribute.slug].some(value=>/^(?:pa_)?sizes?$/i.test(value?.trim() ?? '')));
+  const suggestedAttribute = supplierSizes.length && sizeAttributes.length===1 ? String(sizeAttributes[0].id) : '';
+  const attr = Object.keys(draft.variations?.[0]?.terms ?? {})[0] ?? selectedAttribute ?? suggestedAttribute;
+  const [loadedAttribute,setLoadedAttribute] = useState('');
+  const [attributeTerms,setTerms] = useState<Tax[]>([]);
+  const terms = loadedAttribute===attr ? attributeTerms : [];
   const [termQuery,setTermQuery] = useState('');
   const [extraQuery,setExtraQuery] = useState('');
   const [extra,setExtra] = useState('');
@@ -27,15 +33,18 @@ export function ProductForm({draft,onChange,catalog,supplierSizes=[]}:{draft:Dra
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const variations = draft.variations ?? [];
+  const termSearches = termQuery.toLowerCase().split(',').map(value=>value.trim()).filter(Boolean);
   const media = draft.media ?? [];
   const patch = (value:Draft) => onChange({...draft,...value});
   useEffect(() => {
     if (!attr) return;
     let active = true;
-    api<Tax[]>('/woocommerce/attributes/' + attr + '/terms').then(value => {if(active) setTerms(value);})
+    api<Tax[]>('/woocommerce/attributes/' + attr + '/terms').then(value => {
+      if(active) {setTerms(value);setLoadedAttribute(attr);}
+    })
       .catch(error => {if(active) setError(message(error));});
     return () => {active = false;};
-  },[attr]);
+  },[attr,catalog.attributes]);
   useEffect(() => {
     if (!extra) return;
     let active = true;
@@ -82,20 +91,21 @@ export function ProductForm({draft,onChange,catalog,supplierSizes=[]}:{draft:Dra
     </section>
     {draft.type === 'variable' && <section><h3>Variations</h3>
       {!catalog.attributes.length&&<p>Attribute options come from WooCommerce. Use Test store connection to reload them. If the store has no global attributes, add Size under Products → Attributes in WordPress first.</p>}
-      <label>Global attribute<select value={attr} disabled={variations.length>0} onChange={e=>{setTerms([]);setAttr(e.target.value);}}><option value="">Choose an attribute</option>{catalog.attributes.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
-      {terms.length>0&&<label>Search attribute terms<input type="search" value={termQuery} onChange={e=>setTermQuery(e.target.value)} placeholder="Search sizes, colours or fit"/></label>}
+      <label>Global attribute<select value={attr} disabled={variations.length>0} onChange={e=>setAttr(e.target.value)}><option value="">Choose an attribute</option>{catalog.attributes.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
+      {terms.length>0&&<label>Search attribute terms<input type="search" value={termQuery} onChange={e=>setTermQuery(e.target.value)} placeholder="Search terms, e.g. 28, 30, 32"/></label>}
       {supplierSizes.length>0&&Object.keys(variations[0]?.terms ?? {}).length<=1&&<>
         <p>Available supplier sizes: {supplierSizes.join(', ')}</p>
-        {attr&&terms.length>0&&supplierSizes.some(size=>!terms.some(term=>sizeKey(term.name)===sizeKey(size)))&&
-          <p>Missing from this attribute: {supplierSizes.filter(size=>!terms.some(term=>sizeKey(term.name)===sizeKey(size))).join(', ')}</p>}
-        <button type="button" disabled={!attr||!terms.some(term=>supplierSizes.some(size=>sizeKey(term.name)===sizeKey(size)))} onClick={()=>{
+        {!attr&&catalog.attributes.length>0&&<p>Choose the store’s size attribute to match these supplier sizes.</p>}
+        {attr&&loadedAttribute===attr&&supplierSizes.some(size=>!terms.some(term=>sizeKey(term.name)===sizeKey(size)))&&
+          <p>Missing from this attribute: {supplierSizes.filter(size=>!terms.some(term=>sizeKey(term.name)===sizeKey(size))).join(', ')}. Choose a different size attribute or add these terms in WordPress under Products → Attributes → Configure terms, then test the store connection again.</p>}
+        <button type="button" disabled={!attr||loadedAttribute!==attr||!terms.some(term=>supplierSizes.some(size=>sizeKey(term.name)===sizeKey(size)))} onClick={()=>{
           const matches = terms.filter(term=>supplierSizes.some(size=>sizeKey(term.name)===sizeKey(size)));
           const additions = matches.filter(term=>!variations.some(row=>row.terms[attr]===term.id))
             .slice(0,100-variations.length).map(term=>({terms:{[attr]:term.id}}));
           patch({variations:[...variations,...additions]});
         }}>Load supplier sizes</button>
       </>}
-      {Object.keys(variations[0]?.terms ?? {}).length<=1&&<div className="actions">{terms.filter(t=>t.name.toLowerCase().includes(termQuery.trim().toLowerCase())).map(t=><label className="check" key={t.id}><input type="checkbox" disabled={variations.length>=100&&!variations.some(v=>v.terms[attr]===t.id)} checked={variations.some(v=>v.terms[attr]===t.id)} onChange={e=>patch({variations:e.target.checked?[...variations,{terms:{[attr]:t.id}}]:variations.filter(v=>v.terms[attr]!==t.id)})}/>{t.name}</label>)}</div>}
+      {Object.keys(variations[0]?.terms ?? {}).length<=1&&<div className="actions">{terms.filter(t=>!termSearches.length || termSearches.some(query=>t.name.toLowerCase().includes(query))).map(t=><label className="check" key={t.id}><input type="checkbox" disabled={variations.length>=100&&!variations.some(v=>v.terms[attr]===t.id)} checked={variations.some(v=>v.terms[attr]===t.id)} onChange={e=>patch({variations:e.target.checked?[...variations,{terms:{[attr]:t.id}}]:variations.filter(v=>v.terms[attr]!==t.id)})}/>{t.name}</label>)}</div>}
       {variations.length>0&&catalog.attributes.some(t=>!(t.id in variations[0].terms))&&<details><summary>Add another global attribute</summary>
         <label>Attribute<select value={extra} onChange={e=>{setExtra(e.target.value);setExtraTerms([]);setSelectedExtra([]);}}><option value="">Choose an attribute</option>{catalog.attributes.filter(t=>!(t.id in variations[0].terms)).map(t=><option key={t.id} value={t.id}>{t.name}</option>)}</select></label>
         {extraTerms.length>0&&<label>Search additional terms<input type="search" value={extraQuery} onChange={e=>setExtraQuery(e.target.value)}/></label>}

@@ -1,7 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {api,message} from './api.js';
 import {matchesCollectionSearch} from './collection-search.js';
-import {collectionProgress,markCollectionProduct,mergeCollectionProgress,type Progress} from './collection-progress.js';
+import {collectionProgress,type Progress} from './collection-progress.js';
 
 type ProductLink = {url:string;title:string;handle:string;sku:string;image:string;price:string;availability:string;
   vendor?:string;product_type?:string;tags?:string[];description?:string;imageUrls?:string[];
@@ -12,6 +12,9 @@ type CollectionData = {products:ProductLink[];complete?:boolean;pasted?:boolean;
     unknown:number;onSale:number;duplicateHandles:string[];duplicateSkus:string[];supplierMismatches:string[]};
   retryable:boolean;diagnostic?:{status:number|string;'Retry-After':string;Server:string}};
 const hosts:Record<string,string> = {hechter:'hechter.com.au',boston:'bostonclothing.com.au'};
+type Marks = Record<string,{status:Progress;updated_at:string}>;
+type MergeResult = {records:Marks;preview:{toMarkDone:number;alreadyDone:number;conflicts:number;toMarkPrepared:number}};
+type Change = {handle:string;title:string;status:Progress;expected:string|null};
 
 export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatch}:{
   supplier:string;destination:string;enabled:boolean;
@@ -19,8 +22,12 @@ export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatc
 }) {
   const [url,setUrl] = useState('https://'+hosts[supplier]+'/collections/new-arrivals?sort_by=manual');
   const [checklist,setChecklist] = useState<CollectionData>();
-  const [progress,setProgress] = useState<Record<string,Progress>>({});
-  const [key,setKey] = useState('');
+  const [progress,setProgress] = useState<Marks>();
+  const [connected,setConnected] = useState(false);
+  const [saving,setSaving] = useState(false);
+  const [saveMessage,setSaveMessage] = useState('');
+  const [failed,setFailed] = useState<Change[]>([]);
+  const [merge,setMerge] = useState<{preview:MergeResult['preview'];marks:Record<string,'done'|'prepared'>}>();
   const [query,setQuery] = useState('');
   const [exclude,setExclude] = useState('');
   const [filter,setFilter] = useState('all');
@@ -30,13 +37,14 @@ export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatc
   const [notice,setNotice] = useState('');
   const [importText,setImportText] = useState('');
   const [now,setNow] = useState(Date.now()/1000);
-  const stopRetry = useRef<()=>void>(()=>{});
-  const [retryWaiting,setRetryWaiting] = useState(false);
   const active = useRef(true);
+  const reading = useRef(0);
+  const writing = useRef(false);
+  const route = '/suppliers/'+supplier+'/collection-progress';
   useEffect(()=>{
     active.current = true;
     const ticker = setInterval(()=>setNow(Date.now()/1000),1000);
-    return ()=>{active.current=false;clearInterval(ticker);stopRetry.current();};
+    return ()=>{active.current=false;reading.current++;clearInterval(ticker);};
   },[]);
   useEffect(()=>{
     if(!enabled) return;
@@ -46,15 +54,48 @@ export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatc
         const parsed = new URL(url.trim());
         const response = await api<CollectionData>('/suppliers/'+supplier+'/collection','POST',{url:parsed.href,mode:'status'});
         if(!current || (!response.hasCache && !response.pausedUntil && !response.refreshAfter)) return;
-        const storageKey = 'wopro-collection:'+destination+':'+parsed.origin+parsed.pathname.replace(/\/$/,'');
-        const merged = mergeCollectionProgress(JSON.parse(localStorage.getItem(storageKey) ?? '{}'),response.products);
-        setKey(storageKey);setProgress(merged);setChecklist(previous=>previous ?? response);
+        setChecklist(previous=>previous ?? response);
       } catch { /* Explicit loading reports validation and connection errors. */ }
     },300);
     return ()=>{current=false;clearTimeout(timer);};
   },[url,supplier,destination,enabled]);
   const products = checklist?.products ?? [];
-  const status = (product:ProductLink) => collectionProgress(progress,product);
+  const hasProducts = products.length>0;
+  function browserMarks():Record<string,Progress> {
+    try {
+      const parsed = new URL(url.trim());
+      const key = 'wopro-collection:'+destination+':'+parsed.origin+parsed.pathname.replace(/\/$/,'');
+      return JSON.parse(localStorage.getItem(key) ?? '{}') ?? {};
+    } catch {return {};}
+  }
+  async function syncProgress() {
+    if (writing.current) return;
+    const read = ++reading.current;
+    try {
+      const marks = await api<Marks>(route+'?'+new URLSearchParams({url:url.trim()}));
+      if (read===reading.current) {setProgress(marks);setConnected(true);}
+    } catch {
+      if (read===reading.current) setConnected(false);
+    }
+  }
+  useEffect(()=>{
+    if (!hasProducts) return;
+    const refresh = () => {if (!document.hidden) void syncProgress();};
+    void syncProgress();
+    const timer = setInterval(refresh,15000);
+    window.addEventListener('focus',refresh);
+    document.addEventListener('visibilitychange',refresh);
+    return ()=>{
+      reading.current++;
+      clearInterval(timer);
+      window.removeEventListener('focus',refresh);
+      document.removeEventListener('visibilitychange',refresh);
+    };
+  },[hasProducts,route,url]);
+  const fallback = progress===undefined && !connected ? browserMarks() : {};
+  const status = (product:ProductLink) => progress===undefined
+    ? collectionProgress(fallback,product)
+    : (Object.hasOwn(progress,product.handle)?progress[product.handle].status:'pending');
   const filtered = products.filter(product=>matchesCollectionSearch(product,query,exclude)
     && (filter==='all'||status(product)===filter));
   const paused = (checklist?.pausedUntil ?? 0)>now;
@@ -65,73 +106,89 @@ export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatc
     setBusy(true);setError('');setNotice('');
     try {await run();} catch(error) {setError(message(error));} finally {setBusy(false);}
   }
-  function mark(product:ProductLink,value:Progress) {
-    markMany([product],value);
+  async function saveChanges(changes:Change[]) {
+    if (!changes.length || writing.current) return;
+    writing.current=true;reading.current++;setSaving(true);setSaveMessage('Saving…');
+    const errors:Change[] = [];
+    let detail = '';
+    try {
+      for (const {title,...change} of changes) {
+        try {
+          const record = await api<Marks[string]>(route,'PATCH',{url:url.trim(),...change});
+          setProgress(previous=>({...previous,[change.handle]:record}));
+        } catch(error) {
+          errors.push({title,...change});
+          detail = message(error);
+        }
+      }
+      setFailed(errors);
+      setSaveMessage(errors.length ? "Couldn't save, try again. "+detail : 'Saved');
+    } finally {
+      writing.current=false;
+      await syncProgress();
+      setSaving(false);
+    }
   }
   function markMany(items:ProductLink[],value:Progress) {
-    setProgress(previous=>{
-      const next = items.reduce((result,product)=>markCollectionProduct(result,product,value),previous);
-      localStorage.setItem(key,JSON.stringify(next));
-      return next;
-    });
+    return saveChanges(items.map(({handle,title})=>({handle,title,status:value,expected:progress?.[handle]?.updated_at ?? null})));
+  }
+  async function mergeBrowser(apply:boolean) {
+    const legacy = browserMarks();
+    const marks = merge?.marks ?? Object.fromEntries(products.flatMap(product=>{
+      const value = collectionProgress(legacy,product);
+      return value==='done'||value==='prepared'?[[product.handle,value]]:[];
+    })) as Record<string,'done'|'prepared'>;
+    if (apply) {writing.current=true;reading.current++;}
+    try {
+      const result = await api<MergeResult>(route+'/merge','POST',{url:url.trim(),marks,apply});
+      if (apply) {
+        setProgress(result.records);setMerge(undefined);setSaveMessage('Saved');
+      } else setMerge({preview:result.preview,marks});
+    } finally {
+      if (apply) {writing.current=false;await syncProgress();}
+    }
   }
   async function load(mode:'load'|'resume'|'refresh'|'json'|'links') {
     const parsed = new URL(url.trim());
-    const storageKey = 'wopro-collection:'+destination+':'+parsed.origin+parsed.pathname.replace(/\/$/,'');
     const request = (action:string) => api<CollectionData>('/suppliers/'+supplier+'/collection','POST',{
       url:parsed.href,mode:action,...(action==='json'||action==='links'?{text:importText}:{}),
     });
-    let data = await request(mode);
+    const data = await request(mode);
     if(!active.current) return;
-    let count = data.requestCount;
-    const keepProgress = (products:ProductLink[])=>{
-      const merged = mergeCollectionProgress(JSON.parse(localStorage.getItem(storageKey) ?? '{}'),products);
-      localStorage.setItem(storageKey,JSON.stringify(merged));
-      setProgress(merged);
-    };
-    keepProgress(data.products);
-    setKey(storageKey);setChecklist(data);setChecked([]);
-    while (active.current && data.source==='Live' && data.retryable && data.diagnostic && data.pausedUntil) {
-      const delay = Math.max(0,data.pausedUntil*1000-Date.now());
-      if(delay > 2_147_483_647) break;
-      setRetryWaiting(true);
-      const retry = await new Promise<boolean>(resolve=>{
-        const timer = setTimeout(()=>resolve(true),delay);
-        stopRetry.current = ()=>{clearTimeout(timer);resolve(false);};
-      });
-      stopRetry.current = ()=>{};
-      setRetryWaiting(false);
-      if(!retry) break;
-      data = await request('resume');
-      if(!active.current) return;
-      count += data.requestCount;
-      keepProgress(data.products);
-      setChecklist({...data,requestCount:count});
-    }
+    setChecklist(data);setChecked([]);setMerge(undefined);
   }
   async function prepareSelected() {
     const failed:string[] = [];
+    const prepared:ProductLink[] = [];
     let count = 0;
     for (const product of products.filter(item=>checked.includes(item.url))) {
       try {
         await onPrepare(product.url);
-        if(status(product)!=='done') mark(product,'prepared');
+        if(status(product)==='pending') prepared.push(product);
         count++;
       } catch(error) {failed.push(product.title+' — '+message(error));}
     }
+    await markMany(prepared,'prepared');
     setNotice(count+' prepared. Open the batch to review the products before submitting.');
     if(failed.length) throw new Error(failed.join('\n'));
   }
   const doneCount = products.filter(p=>status(p)==='done').length;
   const selection = products.filter(product=>checked.includes(product.url));
+  const marksDisabled = busy||saving||!connected||failed.length>0;
+  const countdown = (until:number) => {
+    const seconds = Math.max(0, Math.ceil(until-now));
+    return Math.floor(seconds/60)+'m '+seconds%60+'s';
+  };
   return <section className="card collection-checklist"><h2>Supplier collection checklist</h2>
-    <label>Featured collection URL<input type="url" value={url} disabled={busy} onChange={e=>{setUrl(e.target.value);setChecklist(undefined);setChecked([]);}}/></label>
+    <label>Featured collection URL<input type="url" value={url} disabled={busy||saving||failed.length>0} onChange={e=>{
+      reading.current++;setUrl(e.target.value);setChecklist(undefined);setChecked([]);setProgress(undefined);
+      setConnected(false);setMerge(undefined);setSaveMessage('');
+    }}/></label>
     <div className="actions">
       <button disabled={busy||!enabled||!url.trim()||paused} onClick={()=>void action(()=>load('load'))}>Load collection</button>
       <button disabled={busy||!enabled||!checklist||paused||refreshBlocked} onClick={()=>void action(()=>load('refresh'))}>Refresh from supplier</button>
       {checklist&&!checklist.complete&&!checklist.pasted&&!checklist.orderMismatch&&!checklist.limitReached&&(checklist.nextPage||checklist.diagnostic)&&
         <button disabled={busy||paused||!enabled} onClick={()=>void action(()=>load('resume'))}>Resume</button>}
-      {retryWaiting&&<button onClick={()=>stopRetry.current()}>Cancel retry</button>}
     </div>
     <details><summary>Import collection JSON or product links</summary>
       <label>Collection JSON or text file<input type="file" accept=".json,.txt,application/json,text/plain" disabled={busy} onChange={e=>{
@@ -159,22 +216,37 @@ export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatc
         {checklist.summary.duplicateSkus.length>0&&<p>Duplicate SKUs: {checklist.summary.duplicateSkus.join(', ')}.</p>}
         {checklist.summary.supplierMismatches.length>0&&<p>Check the selected supplier. These handles or vendor names reference the other supplier: {checklist.summary.supplierMismatches.join(', ')}.</p>}
       </section>}
-      {paused&&<p role="status">Paused until {time(checklist.pausedUntil)}.</p>}
-      {refreshBlocked&&<p>Manual refresh available at {time(checklist.refreshAfter)}.</p>}
+      {paused&&<p>Paused until {time(checklist.pausedUntil)} ({countdown(checklist.pausedUntil)}). Retry manually.</p>}
+      {refreshBlocked&&<p>Manual refresh available at {time(checklist.refreshAfter)} ({countdown(checklist.refreshAfter)}).</p>}
       {checklist.diagnostic&&<p>Last supplier failure: {checklist.diagnostic.status} · Retry-After: {checklist.diagnostic['Retry-After']||'absent'} · Server: {checklist.diagnostic.Server||'absent'}</p>}
       {checklist.orderMismatch&&<p>The feed repeated a page or its order differs from the pasted list. Check the storefront order before preparing products.</p>}
       {!checklist.complete&&!checklist.pasted&&products.length>0&&<p>Partial collection. Loaded products are saved.</p>}
-      <p>Rows follow the order returned by the supplier’s collection feed. Mark a product Done after checking it in WordPress. Progress is saved in this browser for this collection and destination.</p>
+      <p>Mark a product Done after checking it in WordPress. Progress is shared by windows connected to this Workbench.</p>
+      {!connected&&hasProducts&&<p role="status">Progress server unavailable. {progress===undefined?'Showing this browser’s old marks read-only.':'Showing the last shared marks read-only.'}</p>}
+      {saveMessage&&<p role="status">{saveMessage}</p>}
+      {failed.length>0&&<div className="actions">
+        <p>Unsaved: {failed.map(change=>change.title+' ('+change.status+')').join(', ')}</p>
+        <button disabled={!connected||busy||saving} onClick={()=>void saveChanges(failed.map(change=>({
+          ...change,expected:progress?.[change.handle]?.updated_at ?? null,
+        })))}>Retry these changes</button>
+        <button disabled={saving} onClick={()=>{setFailed([]);setSaveMessage('Unsaved changes discarded.');}}>Discard unsaved changes</button>
+      </div>}
+      <button disabled={marksDisabled||!hasProducts} onClick={()=>void action(()=>mergeBrowser(false))}>Merge saved checkmarks from this browser</button>
+      {merge&&<div className="actions">
+        <p>{merge.preview.toMarkDone} to mark Done · {merge.preview.alreadyDone} already Done · {merge.preview.conflicts} conflicts · {merge.preview.toMarkPrepared} to mark Prepared. Done takes priority in the merge.</p>
+        <button disabled={marksDisabled} onClick={()=>void action(()=>mergeBrowser(true))}>Confirm merge</button>
+        <button disabled={busy} onClick={()=>setMerge(undefined)}>Cancel merge</button>
+      </div>}
       <label>Search collection<input type="search" value={query} onChange={e=>setQuery(e.target.value)}/></label>
       <label>Exclude words<input type="search" value={exclude} onChange={e=>setExclude(e.target.value)} placeholder="e.g. striped"/></label>
-      <p>{filtered.length} matching products</p>
       <label>Progress filter<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All</option><option value="pending">Pending</option><option value="prepared">Prepared</option><option value="done">Done</option></select></label>
+      <details open><summary>{filtered.length} matching {filtered.length===1?'product':'products'}</summary>
       <div className="actions">
         <button disabled={busy||!filtered.length} onClick={()=>setChecked([...new Set([...checked,...filtered.map(item=>item.url)])])}>Select filtered</button>
         <button disabled={busy||!checked.length} onClick={()=>setChecked([])}>Clear selection</button>
-        <button disabled={busy||!selection.length} onClick={()=>markMany(selection,'done')}>Mark selected done</button>
-        <button disabled={busy||!selection.length} onClick={()=>markMany(selection,'pending')}>Mark selected pending</button>
-        <button disabled={busy||!checked.length} onClick={()=>void action(prepareSelected)}>Prepare selected ({checked.length})</button>
+        <button disabled={marksDisabled||!selection.length} onClick={()=>void markMany(selection,'done')}>Mark selected done</button>
+        <button disabled={marksDisabled||!selection.length} onClick={()=>void markMany(selection,'pending')}>Mark selected pending</button>
+        <button disabled={marksDisabled||!checked.length} onClick={()=>void action(prepareSelected)}>Prepare selected ({checked.length})</button>
         <button disabled={busy} onClick={onBatch}>Open bulk review</button>
       </div>
       <ul className="collection-rows">{filtered.map(product=><li key={product.url} data-done={status(product)==='done'}><div className="actions">
@@ -191,10 +263,11 @@ export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatc
               variant.available===null?'Availability unknown':variant.available?'In stock':'Out of stock'].filter(Boolean).join(' · ')}
           </li>)}</ul>
         </details>}
-        <button disabled={busy} onClick={()=>void action(async()=>{await onOpen(product.url);if(status(product)==='pending')mark(product,'prepared');})}>Open listing</button>
-        <label className="check"><input type="checkbox" disabled={busy} checked={status(product)==='done'} onChange={e=>mark(product,e.target.checked?'done':'pending')}/> Done</label>
-        <label>Progress<select disabled={busy} value={status(product)} onChange={e=>mark(product,e.target.value as Progress)}><option value="pending">Pending</option><option value="prepared">Prepared</option><option value="done">Done</option></select></label>
+        <button disabled={marksDisabled} onClick={()=>void action(async()=>{await onOpen(product.url);if(status(product)==='pending')await markMany([product],'prepared');})}>Open listing</button>
+        <label className="check"><input type="checkbox" disabled={marksDisabled} checked={status(product)==='done'} onChange={e=>void markMany([product],e.target.checked?'done':'pending')}/> Done</label>
+        <label>Progress<select disabled={marksDisabled} value={status(product)} onChange={e=>void markMany([product],e.target.value as Progress)}><option value="pending">Pending</option><option value="prepared">Prepared</option><option value="done">Done</option></select></label>
       </div></li>)}</ul>
+      </details>
     </>}
   </section>;
 }

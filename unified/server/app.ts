@@ -10,6 +10,7 @@ import { Woo, Failure } from './woo.js';
 import { Workflow } from './workflow.js';
 import { csv, parseImport, template } from './spreadsheets.js';
 import { hash } from './model.js';
+import {ChecklistProgress,productHandle,progressStatus} from './checklist-progress.js';
 
 const uuid = z.string().uuid();
 const numericId = z.coerce.number().int().positive().safe();
@@ -181,7 +182,11 @@ export function createApp(data: Data, woo: Woo, env: NodeJS.ProcessEnv, staticDi
   const listing = (id: string) => {
     const row = data.db.prepare('SELECT source,document FROM listings WHERE id=?').get(id);
     if (!row) throw new Failure('Listing not found.',404);
-    return {id,sourceId:String(row.source),document:JSON.parse(String(row.document))};
+    const sourceId = String(row.source);
+    const document = JSON.parse(String(row.document));
+    if (!document.product.name?.trim()) document.product.name = snapshot(sourceId).name;
+    const archived = Boolean(data.db.prepare('SELECT 1 FROM archived_listings WHERE id=?').get(id));
+    return {id,sourceId,document,archived};
   };
   api.get('/listings/:id/images',(req,res) => {
     const source = snapshot(listing(uuid.parse(req.params.id)).sourceId);
@@ -228,6 +233,21 @@ export function createApp(data: Data, woo: Woo, env: NodeJS.ProcessEnv, staticDi
     res.status(201).json(await stageImage(Buffer.concat(chunks),url.pathname.split('/').at(-1) ?? 'supplier-image',preset,format));
   });
   api.get('/suppliers',async (_req,res) => res.json(await adapter('/capabilities')));
+  const progressRoute = '/suppliers/:id/collection-progress';
+  const progressUrl = z.string().max(2000);
+  const checklistProgress = (id:unknown,url:unknown) =>
+    new ChecklistProgress(data.dir,woo.base,supplier.parse(id),progressUrl.parse(url));
+  api.get(progressRoute,(req,res) => res.json(checklistProgress(req.params.id,req.query.url).read()));
+  api.patch(progressRoute,(req,res) => {
+    const body = z.object({url:progressUrl,handle:productHandle,status:progressStatus,
+      expected:z.iso.datetime().nullable()}).parse(req.body);
+    res.json(checklistProgress(req.params.id,body.url).set(body.handle,body.status,body.expected));
+  });
+  api.post(progressRoute+'/merge',(req,res) => {
+    const body = z.object({url:progressUrl,marks:z.record(productHandle,z.enum(['done','prepared'])),
+      apply:z.boolean()}).parse(req.body);
+    res.json(checklistProgress(req.params.id,body.url).merge(body.marks,body.apply));
+  });
   api.post('/suppliers/:id/collection',async (req,res) => {
     const supplierId = supplier.parse(req.params.id);
     const body = z.object({url:z.string().url().max(500),
@@ -293,7 +313,8 @@ export function createApp(data: Data, woo: Woo, env: NodeJS.ProcessEnv, staticDi
     if (existing) return res.json(listing(String(existing.id)));
     const id = randomUUID();
     const seo = await generate(source,'v2');
-    const document = {product:{name:seo.seo_title ?? record.name,sku:record.sku ?? '',type:'simple',status:'draft',description:seo.seo_description ?? '',sourceId:source},
+    const title = typeof seo.seo_title==='string' ? seo.seo_title.trim() : '';
+    const document = {product:{name:title || record.name,sku:record.sku ?? '',type:'simple',status:'draft',description:seo.seo_description ?? '',sourceId:source},
       seo:{...seo,generatedAt:new Date().toISOString()}, internalNotes:''};
     data.db.prepare('INSERT INTO listings (id,source,document) VALUES (?,?,?)').run(id,source,JSON.stringify(document));
     res.status(201).json(listing(id));
@@ -311,7 +332,7 @@ export function createApp(data: Data, woo: Woo, env: NodeJS.ProcessEnv, staticDi
   });
   api.post('/listings/:id/preview',async (req,res) => {
     const current = listing(uuid.parse(req.params.id));
-    if(data.db.prepare('SELECT 1 FROM archived_listings WHERE id=?').get(current.id)) {
+    if(current.archived) {
       throw new Failure('Restore this archived listing before previewing.',409);
     }
     const media = z.array(uuid).max(20).parse(current.document.product.media ?? []);

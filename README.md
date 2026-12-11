@@ -445,6 +445,8 @@ For issues and questions:
 
 ---
 
+See [Run.md](Run.md) for staging startup. To start Desktop Workbench from `unified`, run `.\start-staging.ps1 -Desktop`.
+
 **Version**: 3.2 - SEO Profile v2  
 **Last Updated**: December 1, 2026  
 **Status**: Production Ready ✅

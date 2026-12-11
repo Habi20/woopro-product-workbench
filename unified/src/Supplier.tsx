@@ -2,10 +2,11 @@ import React, {useEffect,useState} from 'react';
 import {api,message} from './api.js';
 import {ProductForm,type Catalog,type Draft} from './ProductForm.js';
 import {Collection} from './Collection.js';
+import {AssistedEntry} from './AssistedEntry.js';
 
 type Hit = {url:string;title?:string;name?:string;sku?:string;colour?:string;color?:string;cached?:boolean};
 type Source = {id:string;snapshot:{name:string;sku?:string;url:string;price?:unknown;compare_at_price?:unknown;cached?:boolean}};
-type Listing = {id:string;sourceId:string;document:{product:Draft;seo:Record<string,unknown>;internalNotes:string}};
+type Listing = {id:string;sourceId:string;archived:boolean;document:{product:Draft;seo:Record<string,unknown>;internalNotes:string}};
 
 export function Supplier({catalog,destination,onBatch,onOpenBatch,onPreview,onEdit}:{catalog:Catalog;destination:string;onBatch:(p:Draft[],open?:boolean)=>void;onOpenBatch:()=>void;onPreview:(path:string)=>Promise<void>;onEdit:()=>void}) {
   const [supplier,setSupplier] = useState('hechter');
@@ -36,7 +37,7 @@ export function Supplier({catalog,destination,onBatch,onOpenBatch,onPreview,onEd
   const root = '/suppliers/'+supplier;
   const available = permissions.some(p=>p.id===supplier&&p.approved);
   const loadSaved = () => api<typeof saved>('/listings').then(setSaved);
-  const archived = !!saved.find(item=>item.id===listing?.id)?.archived;
+  const archived = listing?.archived ?? false;
   useEffect(()=>{
     setSourceImages([]);setSupplierSizes([]);setImageIndex(0);
     if (!listing?.id) return;
@@ -102,7 +103,7 @@ export function Supplier({catalog,destination,onBatch,onOpenBatch,onPreview,onEd
   }
   return <>
     {busy && <p role="status" className="notice">Working with supplier data…</p>}
-    {error && <p role="alert" className="error">{error}</p>}
+    {!listing&&error && <p role="alert" className="error">{error}</p>}
     <section className="card"><h2>Find supplier products</h2>
       <label>Supplier<select value={supplier} onChange={e=>{setSupplier(e.target.value);setSource(undefined);setColours([]);setHits([]);}}>
         <option value="hechter">Hechter Paris</option><option value="boston">Boston Clothing</option></select></label>
@@ -163,6 +164,7 @@ export function Supplier({catalog,destination,onBatch,onOpenBatch,onPreview,onEd
       })}>Regenerate listing copy and SEO</button>
       {['seo_title','meta_title','meta_description','focus_keyphrase'].map(field=><label key={field}>{field.replaceAll('_',' ')}<input value={String(listing.document.seo[field] ?? '')} onChange={e=>patch({seo:{...listing.document.seo,[field]:e.target.value}})}/></label>)}
       <label>Internal notes<textarea value={listing.document.internalNotes} onChange={e=>patch({internalNotes:e.target.value})}/></label>
+      {!archived&&<AssistedEntry key={listing.id+JSON.stringify(listing.document.product)} document={listing.document} supplierSizes={supplierSizes}/>}
       <section><h3>Copy for WordPress</h3>
         <p>Copy the fields you want to paste into the product editor. Download converted images from the gallery above.</p>
         <div className="actions">{([
@@ -175,16 +177,21 @@ export function Supplier({catalog,destination,onBatch,onOpenBatch,onPreview,onEd
           ['Meta description',listing.document.seo.meta_description],
         ] as const).map(([label,value])=><button key={label} disabled={busy||typeof value!=='string'||!value.trim()} onClick={()=>void action(async()=>{
           setCopied('');
-          await navigator.clipboard.writeText(String(value));
+          const bridge = (window as Window & {assistedEntry?:{copyText?:(text:string)=>Promise<void>}}).assistedEntry;
+          if (bridge?.copyText) await bridge.copyText(String(value));
+          else await navigator.clipboard.writeText(String(value));
           setCopied(label+' copied.');
         })}>Copy {label.toLowerCase()}</button>)}</div>
         {copied&&<p role="status">{copied}</p>}
       </section>
       <details><summary>SEO decision trace</summary><pre>{JSON.stringify(listing.document.seo,null,2)}</pre></details>
+      {archived&&<p>This listing is archived. Restore it to save changes or preview it.</p>}
+      {error&&<p role="alert" className="error">{error}</p>}
       <div className="actions"><button disabled={busy||archived} onClick={()=>void action(save)}>Save listing</button>
         <button className="primary" disabled={busy||archived} onClick={()=>void action(async()=>{await save();await onPreview('/listings/'+listing.id+'/preview');})}>Save and preview listing</button>
         <button type="button" disabled={busy} onClick={()=>void action(async()=>{
-          await api('/listings/'+listing.id+'/archive','POST',{archived:!archived});
+          const result = await api<{archived:boolean}>('/listings/'+listing.id+'/archive','POST',{archived:!archived});
+          setListing({...listing,archived:result.archived});
           await loadSaved();onEdit();
         })}>{archived?'Restore listing':'Archive listing'}</button>
       </div>
