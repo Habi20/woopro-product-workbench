@@ -47,6 +47,13 @@ export async function destinationProfile(directory, origin) {
   return profile;
 }
 
+// The signed-in session may only be used against the configured staging write store (never the live host).
+export function stagingDestination(woo, adminUrl) {
+  if (!woo?.canWrite || !woo.base) return false;
+  const url = new URL(adminUrl);
+  return url.href.startsWith(woo.base + '/wp-admin/') && url.origin===new URL(woo.base).origin;
+}
+
 // Read-only check that the signed-in Electron profile can call WooCommerce REST with a WordPress nonce.
 // Returns only {ok:true} or {ok:false, step, code}. Cookies, nonce and response bodies never leave this function.
 export async function sessionProbe(sessionFetch, adminUrl) {

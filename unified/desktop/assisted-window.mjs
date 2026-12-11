@@ -1,6 +1,7 @@
 import {BrowserWindow,clipboard,ipcMain,session} from 'electron';
 import {randomUUID} from 'node:crypto';
-import {assistedConfig,assistedPreview,destinationProfile,editorOperation,inspectEditor,sessionProbe} from './assisted-entry.mjs';
+import {assistedConfig,assistedPreview,destinationProfile,editorOperation,inspectEditor,sessionProbe,stagingDestination} from './assisted-entry.mjs';
+import {Woo} from '../dist/server/woo.js';
 import {sizeSelection} from './assisted-sizes.mjs';
 
 export function registerAssistedEntry(workbench, localOrigin) {
@@ -57,6 +58,7 @@ export function registerAssistedEntry(workbench, localOrigin) {
     requireLocal(event);
     const config = assistedConfig(process.env,true);
     if (!config) throw Error('Enable assisted entry in this destination’s settings first.');
+    if (!stagingDestination(new Woo(process.env),config.url.href)) return {ok:false,step:'config',code:'not_staging_write_destination'};
     const win = active;
     if (!win || win.isDestroyed() || new URL(win.webContents.getURL()).origin!==config.url.origin) {
       return {ok:false,step:'window',code:'open_and_sign_in_first'};
@@ -208,7 +210,8 @@ export function registerAssistedEntry(workbench, localOrigin) {
       };
       win.webContents.on('dom-ready',onPageReady);
       void win.loadURL(config.url.href).catch(error=>{
-        if(error.code!=='ERR_ABORTED') finish('The destination editor could not be opened.');
+        if(error.code!=='ERR_ABORTED') finish('The destination editor could not be opened ('+
+          (/^ERR_[A-Z0-9_]{1,60}$/.test(error.code ?? '') ? error.code : 'UNKNOWN')+').');
       });
     });
   }

@@ -16,4 +16,9 @@ foreach ($session in Get-ChildItem -LiteralPath $profileRoot.FullName -Directory
     }
     Remove-Item -LiteralPath $session.FullName -Recurse -Force
 }
-Write-Output 'The assisted WordPress session was forgotten.'
+$marker = Join-Path $profileRoot.FullName '.assisted-destination'
+if (Test-Path -LiteralPath $marker) {
+    if ((Get-Item -LiteralPath $marker -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'The destination marker is invalid.' }
+    Remove-Item -LiteralPath $marker -Force
+}
+Write-Output 'The assisted WordPress session and its destination lock were forgotten.'

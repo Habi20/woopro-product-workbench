@@ -21,7 +21,7 @@ if (!(Test-Path -LiteralPath $env:NODE_EXTRA_CA_CERTS)) {
 }
 
 if ($Desktop) {
-    $env:DESTINATION_ADMIN_URL = 'https://menswearwarehouse.com.au/wp-admin/post-new.php?post_type=product'
+    $env:DESTINATION_ADMIN_URL = "https://127.0.0.1:$Port/wp-admin/post-new.php?post_type=product"
     $env:ASSISTED_ENTRY_ENABLED = 'true'
     Push-Location -LiteralPath $PSScriptRoot
     try {

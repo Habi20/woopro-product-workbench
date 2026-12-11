@@ -59,3 +59,13 @@ test('session probe rejects non-HTTPS or non-admin destinations without any requ
     assert.equal(calls.length,0);
   }
 });
+
+test('signed-in session is limited to the configured staging write store and never the live host',async()=>{
+  const {stagingDestination} = await import('../desktop/assisted-entry.mjs');
+  const staging = {canWrite:true,base:'https://127.0.0.1:8448'};
+  assert.equal(stagingDestination(staging,'https://127.0.0.1:8448/wp-admin/post-new.php?post_type=product'),true);
+  assert.equal(stagingDestination(staging,'https://menswearwarehouse.com.au/wp-admin/post-new.php?post_type=product'),false);
+  assert.equal(stagingDestination(staging,'https://127.0.0.1:8443/wp-admin/post-new.php?post_type=product'),false);
+  assert.equal(stagingDestination({canWrite:true,base:'https://127.0.0.1:8448/shop'},'https://127.0.0.1:8448/wp-admin/post-new.php?post_type=product'),false);
+  assert.equal(stagingDestination({canWrite:false,base:'https://127.0.0.1:8448'},'https://127.0.0.1:8448/wp-admin/post-new.php?post_type=product'),false);
+});

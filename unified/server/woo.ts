@@ -1,8 +1,23 @@
+import { Agent, ProxyAgent, fetch as undiciFetch } from 'undici';
 export class Failure extends Error {
   constructor(message: string, public status = 400, public code = 'validation') { super(message); }
 }
 type Query = Record<string, string | number>;
 const liveHost = 'menswearwarehouse.com.au';
+const loopback = (hostname: string) => hostname === 'localhost' || hostname === '[::1]' || /^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(hostname);
+// Loopback stores always connect directly. A remote store uses STORE_PROXY_URL when set, otherwise a direct connection.
+export function storeRoute(base: string, env: NodeJS.ProcessEnv): {route: 'direct' | 'proxy'; proxy?: string} {
+  const proxy = env.STORE_PROXY_URL?.trim();
+  if (!base || !proxy || loopback(new URL(base).hostname)) return {route: 'direct'};
+  return {route: 'proxy', proxy};
+}
+// Only fixed, uppercase network or TLS error identifiers are shown. Messages and URLs are never included.
+export function requestErrorCode(error: unknown) {
+  const value = error as {name?: unknown; code?: unknown; cause?: {code?: unknown; name?: unknown}};
+  if (value?.name === 'TimeoutError' || value?.cause?.name === 'TimeoutError') return 'TIMEOUT';
+  const code = value?.cause?.code ?? value?.code;
+  return typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,63}$/.test(code) ? code : 'UNKNOWN';
+}
 function storeUrl(value: string) {
   const url = new URL(value);
   if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash) {
@@ -16,8 +31,14 @@ export class Woo {
   public readonly canWrite: boolean;
   private lastRead = 0;
   private rateLimitedUntil = 0;
-  constructor(private env: NodeJS.ProcessEnv, private request = fetch) {
+  public readonly route: 'direct' | 'proxy';
+  private request: typeof fetch;
+  constructor(private env: NodeJS.ProcessEnv, request?: typeof fetch) {
     this.base = env.WOPRO_STORE_URL ? storeUrl(env.WOPRO_STORE_URL) : '';
+    const route = storeRoute(this.base, env);
+    this.route = route.route;
+    const dispatcher = route.proxy ? new ProxyAgent(route.proxy) : new Agent();
+    this.request = request ?? (((input: URL, init: RequestInit) => undiciFetch(input, {...init, dispatcher} as never)) as unknown as typeof fetch);
     const hostname = this.base ? new URL(this.base).hostname.replace(/\.$/, '') : '';
     this.canWrite = Boolean(this.base && env.WOPRO_WRITE_URL && this.base === storeUrl(env.WOPRO_WRITE_URL)
       && hostname !== liveHost && hostname !== 'www.' + liveHost);
@@ -46,8 +67,8 @@ export class Woo {
         method, headers, redirect: 'error', signal: AbortSignal.timeout(25000),
         body: media ? new Uint8Array(media.data) : JSON.stringify(body),
       });
-    } catch {
-      throw new Failure('Store request failed. Check HTTPS and connectivity.', 502, 'temporary');
+    } catch (error) {
+      throw new Failure(`Store request failed (${this.route}, ${requestErrorCode(error)}). Check HTTPS and connectivity.`, 502, 'temporary');
     }
     if (!response.ok) {
       const status = response.status;
