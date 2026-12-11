@@ -47,6 +47,50 @@ export async function destinationProfile(directory, origin) {
   return profile;
 }
 
+// Read-only check that the signed-in Electron profile can call WooCommerce REST with a WordPress nonce.
+// Returns only {ok:true} or {ok:false, step, code}. Cookies, nonce and response bodies never leave this function.
+export async function sessionProbe(sessionFetch, adminUrl) {
+  const url = new URL(adminUrl);
+  const marker = url.pathname.lastIndexOf('/wp-admin/');
+  if (url.protocol!=='https:' || marker<0) return {ok:false,step:'config',code:'invalid_admin_url'};
+  const install = url.origin + url.pathname.slice(0,marker);
+  const get = async target=>{
+    const response = await sessionFetch(target,{method:'GET',credentials:'include',redirect:'manual',cache:'no-store'});
+    if (response.type==='opaqueredirect' || (response.status>=300 && response.status<400) || response.status===0) {
+      return {response,redirected:true};
+    }
+    return {response};
+  };
+  const failure = (step,code)=>({ok:false,step,code});
+  const errorCode = async response=>{
+    try {
+      const body = JSON.parse((await response.text()).slice(0,4096));
+      return typeof body?.code==='string' && /^[a-z0-9_]{1,64}$/.test(body.code) ? body.code : 'http_'+response.status;
+    } catch {return 'http_'+response.status;}
+  };
+  let nonce;
+  try {
+    const {response,redirected} = await get(install+'/wp-admin/admin-ajax.php?action=rest-nonce');
+    if (redirected) return failure('nonce','redirected_not_signed_in');
+    const text = response.ok ? (await response.text()).trim() : '';
+    if (!response.ok || text==='0' || text==='-1') return failure('nonce',response.ok?'not_signed_in_or_cookies_not_sent':'http_'+response.status);
+    if (!/^[0-9a-f]{10}$/i.test(text)) return failure('nonce','unexpected_nonce_format');
+    nonce = text;
+  } catch {return failure('nonce','network_error');}
+  try {
+    const response = await sessionFetch(install+'/wp-json/wc/v3/products?per_page=1',{method:'GET',credentials:'include',
+      redirect:'manual',cache:'no-store',headers:{'X-WP-Nonce':nonce}});
+    nonce = undefined;
+    if (response.type==='opaqueredirect' || (response.status>=300 && response.status<400) || response.status===0) {
+      return failure('products','redirected');
+    }
+    if (!response.ok) return failure('products',await errorCode(response));
+    let list;
+    try {list = await response.json();} catch {return failure('products','invalid_json');}
+    return Array.isArray(list) ? {ok:true} : failure('products','unexpected_response_shape');
+  } catch {return failure('products','network_error');}
+}
+
 export function inspectEditor(origin,path) {
   if (location.origin!==origin || location.pathname!==path || location.search!=='?post_type=product') {
     return {error:'The new-product editor is unavailable.'};

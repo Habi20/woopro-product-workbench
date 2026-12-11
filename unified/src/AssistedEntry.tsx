@@ -8,6 +8,7 @@ type SizePreview = {id:string;taxonomy:string;matched:{size:string;id:string}[];
 type Bridge = {
   preview:(document:unknown,keepWordPressSizes?:boolean)=>Promise<Preview>;
   inspect:()=>Promise<unknown>;
+  probeSession:()=>Promise<{ok:boolean;step?:string;code?:string}>;
   confirm:(id:string)=>Promise<FillResult>;
   previewSizes:(sizes:string[])=>Promise<SizePreview>;
   confirmSizes:(id:string)=>Promise<unknown>;
@@ -19,6 +20,7 @@ export function AssistedEntry({document,supplierSizes}:{document:unknown;supplie
   const [inspection,setInspection] = useState<unknown>();
   const [result,setResult] = useState<FillResult>();
   const [error,setError] = useState('');
+  const [probe,setProbe] = useState<{ok:boolean;step?:string;code?:string}>();
   const [busy,setBusy] = useState(false);
   const running = useRef(false);
   const [sizes,setSizes] = useState<SizePreview>();
@@ -35,11 +37,16 @@ export function AssistedEntry({document,supplierSizes}:{document:unknown;supplie
     <div className="actions">
       <button type="button" disabled={busy} onClick={()=>void run(async()=>setInspection(await bridge.inspect()))}>Inspect WordPress editor</button>
       <button type="button" disabled={busy} onClick={()=>void run(async()=>{
+        setProbe(undefined);setProbe(await bridge.probeSession());
+      })}>Test signed-in connection (read-only)</button>
+      <button type="button" disabled={busy} onClick={()=>void run(async()=>{
         setResult(undefined);setPreview(undefined);setPreview(await bridge.preview(document,sizesApplied));
       })}>{sizesApplied?'Preview fields and keep WordPress sizes':'Preview values to fill'}</button>
     </div>
     {busy&&<p role="status">Waiting for the WordPress editor. Complete sign-in if prompted.</p>}
     {error&&<p role="alert" className="error">{error}</p>}
+    {probe&&<p role="status">{probe.ok?'Connection test passed: the signed-in WordPress session can read WooCommerce products.':
+      'Connection test failed at '+probe.step+': '+probe.code}</p>}
     {inspection!==undefined&&<details open><summary>Editor type and selectors</summary><pre>{JSON.stringify(inspection,null,2)}</pre></details>}
     {supplierSizes.length>0&&<details><summary>Match supplier sizes in WordPress</summary>
       <p>Keep the new-product window open. Choose Variable product, add the existing Sizes attribute, and use Select all in that row to load its terms. Then preview the matches here before saving attributes.</p>

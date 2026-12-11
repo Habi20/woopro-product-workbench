@@ -1,6 +1,6 @@
 import {BrowserWindow,clipboard,ipcMain,session} from 'electron';
 import {randomUUID} from 'node:crypto';
-import {assistedConfig,assistedPreview,destinationProfile,editorOperation,inspectEditor} from './assisted-entry.mjs';
+import {assistedConfig,assistedPreview,destinationProfile,editorOperation,inspectEditor,sessionProbe} from './assisted-entry.mjs';
 import {sizeSelection} from './assisted-sizes.mjs';
 
 export function registerAssistedEntry(workbench, localOrigin) {
@@ -52,6 +52,23 @@ export function registerAssistedEntry(workbench, localOrigin) {
     const config = assistedConfig(process.env,true);
     if(!config) throw Error('Enable assisted entry in this destination’s settings first.');
     return open(config);
+  });
+  ipcMain.handle('assisted-entry:session-probe',async(event)=>{
+    requireLocal(event);
+    const config = assistedConfig(process.env,true);
+    if (!config) throw Error('Enable assisted entry in this destination’s settings first.');
+    const win = active;
+    if (!win || win.isDestroyed() || new URL(win.webContents.getURL()).origin!==config.url.origin) {
+      return {ok:false,step:'window',code:'open_and_sign_in_first'};
+    }
+    // Only the signed-in window's own isolated session is used. GET requests only.
+    const ses = win.webContents.session;
+    const result = await sessionProbe((target,init)=>{
+      if (init?.method!=='GET' || new URL(target).origin!==config.url.origin) throw Error('blocked');
+      return ses.fetch(target,init);
+    },config.url.href);
+    console.info('Assisted connection test:',result.ok?'ok':result.step+' '+result.code);
+    return result;
   });
   const runSizes = async (window,config,sizes,confirmed)=>{
     if (!window || window.isDestroyed() || window.webContents.getURL()!==config.url.href) {
