@@ -74,6 +74,16 @@ def test_seo_is_same_as_legacy(adapter, name):
     assert response.get_json() == legacy.get_json()
 
 
+def test_new_listing_defaults_fill_sparse_copy_from_supplier_prose(adapter):
+    client, headers = adapter
+    payload = {"name": "Grey Shirt", "description": "A soft brushed finish gives this shirt extra texture."}
+    response = client.post("/internal/v1/seo/generate", headers=headers, json={**payload, "listingDefaults": True})
+    assert response.status_code == 200
+    copy = response.get_json()
+    assert copy["short_description"] == payload["description"]
+    assert copy["meta_description"] == payload["description"]
+
+
 def test_existing_image_preset(adapter):
     client, headers = adapter
     original = BytesIO()

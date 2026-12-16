@@ -182,7 +182,14 @@ export function editorOperation(input) {
   const blocked = element=>element && (forbidden(element) ||
     (!safeDraft(element) && !allowedButton(element) && element.matches('button,input[type=submit],input[type=button],a.button,[role=button]')));
   const targets = [];
+  const productType = input.editor==='classic' ? single('#product-type') : null;
+  const variableProduct = productType instanceof HTMLSelectElement && productType.value==='variable';
+  let variationPrice = '';
   for (const field of input.fields) {
+    if (variableProduct && field.label==='Regular price') {
+      variationPrice = field.value;
+      continue;
+    }
     const element = single(field.selector);
     if (field.label==='SKU' && element instanceof HTMLInputElement &&
         element.type==='text' && !element.disabled && !element.readOnly && !visible(element)) {
@@ -213,6 +220,6 @@ export function editorOperation(input) {
     element.dispatchEvent(new Event('input',{bubbles:true}));
     element.dispatchEvent(new Event('change',{bubbles:true}));
   }
-  return {message:'Review and click Save draft yourself.',filled:targets.map(({field})=>field.label),
+  return {message:'Review and click Save draft yourself.',filled:targets.map(({field})=>field.label),variationPrice,
     manualDescription:input.fields.find(field=>field.kind==='html'&&!targets.some(target=>target.field===field))?.value ?? ''};
 }

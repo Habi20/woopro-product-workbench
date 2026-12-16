@@ -177,7 +177,12 @@ export function registerAssistedEntry(workbench, localOrigin) {
         if(current.href!==config.url.href) {
           const adminPath = config.url.pathname.slice(0, config.url.pathname.lastIndexOf('/')+1);
           if(!current.pathname.startsWith(adminPath)) return;
-          if(resumed) return finish('WordPress redirected away from Products → Add New. Check that your account can open the new-product editor.');
+          if(resumed) {
+            const landed = current.pathname===config.url.pathname
+              ? 'the new-product path with different page parameters'
+              : current.pathname;
+            return finish('WordPress redirected away from Products → Add New and landed on '+landed+'.');
+          }
           resumed = true;
           void win.loadURL(config.url.href).catch(error=>{
             if(error.code!=='ERR_ABORTED') finish('Could not open the product editor after sign-in.');

@@ -35,6 +35,7 @@ export function ProductForm({draft,onChange,catalog,supplierSizes=[]}:{draft:Dra
   const variations = draft.variations ?? [];
   const termSearches = termQuery.toLowerCase().split(',').map(value=>value.trim()).filter(Boolean);
   const media = draft.media ?? [];
+  const downloadName = draft.sku?.trim() || draft.name?.trim() || 'product';
   const patch = (value:Draft) => onChange({...draft,...value});
   useEffect(() => {
     if (!attr) return;
@@ -131,7 +132,7 @@ export function ProductForm({draft,onChange,catalog,supplierSizes=[]}:{draft:Dra
       <label>Stage JPEG, PNG or WebP images<input type="file" accept="image/jpeg,image/png,image/webp" multiple onChange={e=>void addImages(e.target.files)}/></label>
       <div className="gallery">{media.map((id,index)=><div key={id}><img src={prefix+'/media/'+id} alt={index===0?'Featured image':'Gallery image'}/>
         <strong>{index===0?'Product image for new drafts':'Gallery image '+index}</strong>
-        <div className="actions"><a href={prefix+'/media/'+id+'?download=1'} download>Download image {index+1}</a>{index>0&&<button onClick={()=>patch({media:[id,...media.filter(value=>value!==id)]})}>Move to first</button>}<button aria-label="Move earlier" disabled={index===0} onClick={()=>move(index,-1)}>←</button><button aria-label="Move later" disabled={index===media.length-1} onClick={()=>move(index,1)}>→</button><button onClick={()=>patch({media:media.filter(value=>value!==id),variations:variations.map(row=>row.image===id?{...row,image:undefined}:row)})}>Remove</button></div></div>)}</div>
+        <div className="actions"><a href={prefix+'/media/'+id+'?'+new URLSearchParams({download:'1',name:downloadName+'-image-'+(index+1)})} download>Download image {index+1}</a>{index>0&&<button onClick={()=>patch({media:[id,...media.filter(value=>value!==id)]})}>Move to first</button>}<button aria-label="Move earlier" disabled={index===0} onClick={()=>move(index,-1)}>←</button><button aria-label="Move later" disabled={index===media.length-1} onClick={()=>move(index,1)}>→</button><button onClick={()=>patch({media:media.filter(value=>value!==id),variations:variations.map(row=>row.image===id?{...row,image:undefined}:row)})}>Remove</button></div></div>)}</div>
       {busy && <p role="status">Staging images…</p>}{error && <p role="alert">{error}</p>}
     </section>
   </fieldset>;

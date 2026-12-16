@@ -163,3 +163,37 @@ def test_boston_sparse_shorts_keep_verified_construction_and_styling():
     assert "97% cotton / 3% elastane" in generate_v2(dict(with_composition, sourceUrl=boston))["seo_description"]
     detailed = dict(data, bullets=["Stretch fabric", "Elasticated side panels", "Belt loops"])
     assert generate_v2(dict(detailed, sourceUrl=boston)) == generate_v2(detailed)
+
+
+def test_boston_liberty_prose_supplies_a_description_and_meta_without_bullets():
+    data = {
+        "name": "Liberty Grey Stripe Button Down Business Shirt",
+        "sku": "S26HSC3LD-04-38",
+        "product_type": "Business Shirt",
+        "description": ("A fine grey stripe and button-down collar give it a slightly relaxed edge. "
+                        "The easycare finish keeps it practical. "
+                        "Wear it with a tie for the office, or open-neck with chinos."),
+    }
+    boston = "https://bostonclothing.com.au/products/liberty-grey-stripe-button-down-business-shirt"
+    original = generate_v2(data)
+    result = generate_v2(dict(data, sourceUrl=boston))
+    assert "fine grey stripe, a button-down collar and an easy-care finish" in result["seo_description"]
+    assert "Wear it with a tie to the office, or open at the neck with chinos." in result["seo_description"]
+    assert "button-down collar" in result["meta_description"]
+    assert "cotton" not in result["seo_description"].lower()
+    assert result["seo_title"] == original["seo_title"]
+    assert generate_v2(dict(data, sourceUrl=boston.replace("bostonclothing", "hechter"))) == original
+
+
+@pytest.mark.parametrize("construction", ["cotton stretch fabric", "cotton-rich fabric with added stretch"])
+def test_boston_savvy_prose_supplies_fit_and_stretch(construction):
+    result = generate_v2({
+        "name": "Savvy Blue Cotton Stretch Shirt",
+        "product_type": "Shirt",
+        "description": f"A modern fit and {construction}. Pair it with tailoring or with chinos.",
+        "sourceUrl": "https://bostonclothing.com.au/products/savvy-blue-cotton-stretch-shirt",
+    })
+    assert "stretch fabric and a modern fit" in result["seo_description"]
+    assert "pair it with chinos" in result["seo_description"]
+    assert "stretch fabric" in result["meta_description"]
+    assert len(result["meta_description"]) <= 154

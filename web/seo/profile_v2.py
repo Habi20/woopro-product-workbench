@@ -247,9 +247,13 @@ def generate_v2(data):
         missing.append("garment")
         flags.append("garment missing")
     pattern = _extract(clean_description, ("tropical print", "floral print", "plain grey pattern", "striped pattern", "check pattern"))
+    if not pattern and re.search(r"\bstriped?\b", name, re.I) and re.search(r"\bstripe\b", clean_description, re.I):
+        pattern = "stripe design"
     use = _extract(clean_description, ("warm-weather dressing", "business and occasion dressing", "spring and summer dressing", "summer dressing", "winter layering", "summer style", "casual and smarter settings", "everyday dressing", "cooler months", "smart-casual styling"))
     if "warm-weather dressing" in clean_description.lower():
         use = "warm-weather dressing"
+    elif not use and re.search(r"\bwarm-weather (?:option|staple)\b", clean_description, re.I):
+        use = "warm weather"
     pattern, use = pattern.lower(), use.lower()
     product_name = base_title.replace(" - ", " in ") or "This product"
     plural = bool(re.search(r"\b(?:shorts|trousers|pants|chinos|jeans|shoes|socks)\b", garment, re.I))
@@ -267,10 +271,9 @@ def generate_v2(data):
     intro = " ".join(intro_bits) + "."
     bullets = _bullets(data, soup)
     source_url = data.get("sourceUrl")
-    boston_shorts = (isinstance(source_url, str)
+    boston_sparse = (isinstance(source_url, str)
                      and re.match(r"https://(?:www\.)?bostonclothing\.com\.au/products/", source_url, re.I)
-                     and family in {"casual", "business_casual"} and garment.lower() == "shorts"
-                     and len(bullets) <= 2)
+                     and family in {"casual", "business_casual"} and len(bullets) <= 2)
     drawstring_fit = False
     if summer_shorts:
         details = f"{clean_description} {' '.join(bullets)}".lower()
@@ -282,11 +285,11 @@ def generate_v2(data):
                      f"An elasticated drawstring waist keeps the fit easy on {use}.")
         else:
             intro = f"Made from {fabric}, the {product_name} are designed for {use}."
-    if boston_shorts:
+    if boston_sparse and garment.lower() == "shorts":
         details = clean_description.lower()
         side_panels = re.search(r"\belasticated side panels\b", details)
-        stretch = re.search(r"\b(?:stretch through the fabric|stretch fabric|fabric with stretch)\b", details)
-        styling = re.search(r"\b(?:pair|wear|style) (?:them|these shorts) with ([^.!?]+)", details)
+        stretch = re.search(r"\b(?:stretch through the fabric|stretch fabric|fabric with stretch|stretch construction)\b", details)
+        styling = re.search(r"\b(?:pair|wear|style|dress) (?:them|these shorts) (?:up )?with ([^.!?]+)", details)
         if side_panels and stretch:
             construction_copy = "Stretch fabric and elasticated side panels add comfort."
             intro = (f"{intro} {construction_copy}" if "%" in fabric else
@@ -300,12 +303,35 @@ def generate_v2(data):
                        if re.search(rf"\b{term}\b", styling.group(1))]
             if options:
                 intro += " Pair them with " + " or ".join(options[:2]) + "."
-        if fabric and (side_panels or stretch) and not bullets:
-            bullets = [fabric]
+        if (side_panels or stretch) and not bullets:
+            bullets = [fabric] if fabric else []
             if side_panels:
                 bullets.append("Elasticated side panels")
             elif stretch:
                 bullets.append("Stretch fabric")
+    shirt_features = []
+    if boston_sparse and garment.lower() == "shirt":
+        details = clean_description.lower()
+        for cue, feature in (
+            (r"\bfine grey stripe\b", "Fine grey stripe"),
+            (r"\bbutton[- ]down collar\b", "Button-down collar"),
+            (r"\beasy[- ]?care finish\b", "Easy-care finish"),
+            (r"\b(?:stretch fabric|added stretch|fabric with stretch)\b", "Stretch fabric"),
+            (r"\b(?:modern fit|more modern fit|more contemporary fit)\b", "Modern fit"),
+        ):
+            if re.search(cue, details):
+                shirt_features.append(feature)
+        if shirt_features:
+            phrases = [("an " if feature.startswith("Easy") else "" if feature=="Stretch fabric" else "a ") + feature.lower()
+                       for feature in shirt_features]
+            construction = ", ".join(phrases[:-1]) + " and " + phrases[-1] if len(phrases) > 1 else phrases[0]
+            intro = (f"{intro} It features {construction}." if fabric or pattern or use else
+                     f"The {product_name} features {construction}.")
+            if re.search(r"\bwith a tie for (?:the )?office\b", details) and re.search(r"\bopen[- ]neck with chinos\b", details):
+                intro += " Wear it with a tie to the office, or open at the neck with chinos."
+            elif re.search(r"\btailoring\b", details) and re.search(r"\bwith chinos\b", details):
+                intro += " Wear it with tailoring, or pair it with chinos for a more relaxed look."
+            bullets.extend(feature for feature in shirt_features if feature.lower() not in {bullet.lower() for bullet in bullets})
     paragraphs = [f"<p>{html.escape(intro)}</p>"]
     fit = _extract(clean_description, ("modern slim fit", "slim fit", "regular fit", "relaxed fit", "classic fit", "tailored fit")).lower()
     if not bullets:
@@ -339,6 +365,8 @@ def generate_v2(data):
         if re.search(r"\b(?:fit|stretch|collar|waistband|pockets?|lapels?|vents?|placket|hemline|closure|lining|buttons?|cap toe|footbed|laces|side panels)\b", bullet, re.I)
         and not re.search(r"[%$]", bullet) and len(bullet.split()) <= 5
     ]
+    if shirt_features:
+        features = list(dict.fromkeys([*(feature.lower() for feature in shirt_features), *features]))
     features = features[:2]
     facts = " and ".join(fibres) or fabric.lower()
     material_clause = _material_clause(facts, scope, plural)
@@ -361,6 +389,11 @@ def generate_v2(data):
         flags.append("thin_meta")
     elif meta_description:
         meta_description += "."
+    if shirt_features and not facts:
+        selected = [("an " if feature.startswith("Easy") else "" if feature=="Stretch fabric" else "a ") + feature.lower()
+                    for feature in shirt_features[:2]]
+        tail = " features " + " and ".join(selected)
+        meta_description = _truncate_words(product_name, 153 - len(tail)) + tail + "."
     if drawstring_fit:
         fit_meta = f"{product_name} feature a tapered fit and an elasticated drawstring waist. Made from {fabric}."
         if len(fit_meta) <= 154:

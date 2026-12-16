@@ -18,7 +18,7 @@ type Change = {handle:string;title:string;status:Progress;expected:string|null};
 
 export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatch}:{
   supplier:string;destination:string;enabled:boolean;
-  onOpen:(url:string)=>Promise<unknown>;onPrepare:(url:string)=>Promise<unknown>;onBatch:()=>void;
+  onOpen:(url:string,collectionUrl:string)=>Promise<unknown>;onPrepare:(url:string,collectionUrl:string)=>Promise<unknown>;onBatch:()=>void;
 }) {
   const [url,setUrl] = useState('https://'+hosts[supplier]+'/collections/new-arrivals?sort_by=manual');
   const [checklist,setChecklist] = useState<CollectionData>();
@@ -163,7 +163,7 @@ export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatc
     let count = 0;
     for (const product of products.filter(item=>checked.includes(item.url))) {
       try {
-        await onPrepare(product.url);
+        await onPrepare(product.url,url.trim());
         if(status(product)==='pending') prepared.push(product);
         count++;
       } catch(error) {failed.push(product.title+' — '+message(error));}
@@ -263,7 +263,7 @@ export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatc
               variant.available===null?'Availability unknown':variant.available?'In stock':'Out of stock'].filter(Boolean).join(' · ')}
           </li>)}</ul>
         </details>}
-        <button disabled={marksDisabled} onClick={()=>void action(async()=>{await onOpen(product.url);if(status(product)==='pending')await markMany([product],'prepared');})}>Open listing</button>
+        <button disabled={marksDisabled} onClick={()=>void action(async()=>{await onOpen(product.url,url.trim());if(status(product)==='pending')await markMany([product],'prepared');})}>Open listing</button>
         <label className="check"><input type="checkbox" disabled={marksDisabled} checked={status(product)==='done'} onChange={e=>void markMany([product],e.target.checked?'done':'pending')}/> Done</label>
         <label>Progress<select disabled={marksDisabled} value={status(product)} onChange={e=>void markMany([product],e.target.value as Progress)}><option value="pending">Pending</option><option value="prepared">Prepared</option><option value="done">Done</option></select></label>
       </div></li>)}</ul>

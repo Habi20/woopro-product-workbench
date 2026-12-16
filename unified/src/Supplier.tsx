@@ -56,13 +56,13 @@ export function Supplier({catalog,destination,onBatch,onOpenBatch,onPreview,onEd
     setError('');setBusy(true);
     try {await fn();} catch(e) {setError(message(e));} finally {setBusy(false);}
   }
-  async function extract(value:string) {return api<Source>(root+'/scrape','POST',{url:value});}
+  async function extract(value:string,collectionUrl?:string) {return api<Source>(root+'/scrape','POST',{url:value,collectionUrl});}
   async function load(value:string) {
     setSource(await extract(value));setColours([]);setSelected([]);setListing(undefined);setMethod('');onEdit();
   }
   async function prepare(id:string) {return api<Listing>('/supplier-products/'+id+'/listing-drafts','POST');}
-  async function prepareCollectionProduct(url:string, open:boolean) {
-    const record = await extract(url);
+  async function prepareCollectionProduct(url:string, collectionUrl:string, open:boolean) {
+    const record = await extract(url,collectionUrl);
     const draft = await prepare(record.id);
     if(open) {
       setSource(record);setListing(draft);setColours([]);setSelected([]);setMethod('');onEdit();
@@ -117,7 +117,7 @@ export function Supplier({catalog,destination,onBatch,onOpenBatch,onPreview,onEd
       {hits.length>0 && <ul>{hits.map((hit,i)=><li key={i}><button disabled={busy||!hit.url} onClick={()=>void action(()=>load(hit.url))}>{hit.title ?? hit.name ?? hit.url} {hit.sku}</button></li>)}</ul>}
     </section>
     <Collection key={supplier+':'+destination} supplier={supplier} destination={destination} enabled={available}
-      onOpen={url=>prepareCollectionProduct(url,true)} onPrepare={url=>prepareCollectionProduct(url,false)} onBatch={onOpenBatch}/>
+      onOpen={(url,collection)=>prepareCollectionProduct(url,collection,true)} onPrepare={(url,collection)=>prepareCollectionProduct(url,collection,false)} onBatch={onOpenBatch}/>
     {source && <section className="card"><h2>{source.snapshot.name}</h2><p>SKU {source.snapshot.sku || 'unavailable'} · {onSale ? <>Supplier regular price {compareAt.toFixed(2)} · Supplier sale price {sourcePrice.toFixed(2)}</> : <>Supplier price {String(source.snapshot.price || 'unavailable')}</>}</p>
       {source.snapshot.cached&&<p>Saved supplier catalog data. Price and availability may have changed.</p>}
       <details><summary>Original supplier data</summary><pre>{JSON.stringify(source.snapshot,null,2)}</pre></details>
@@ -162,20 +162,24 @@ export function Supplier({catalog,destination,onBatch,onOpenBatch,onPreview,onEd
         const seo=await api<Record<string,unknown>>('/listings/'+listing.id+'/generate-seo','POST',{profile});
         patch({seo:{...seo,generatedAt:new Date().toISOString()},product:{...listing.document.product,name:String(seo.seo_title ?? listing.document.product.name),description:String(seo.seo_description ?? listing.document.product.description ?? '')}});
       })}>Regenerate listing copy and SEO</button>
+      <p>Regeneration updates the fields above and below for review. Click Save listing to keep the new copy.</p>
       {['seo_title','meta_title','meta_description','focus_keyphrase'].map(field=><label key={field}>{field.replaceAll('_',' ')}<input value={String(listing.document.seo[field] ?? '')} onChange={e=>patch({seo:{...listing.document.seo,[field]:e.target.value}})}/></label>)}
       <label>Internal notes<textarea value={listing.document.internalNotes} onChange={e=>patch({internalNotes:e.target.value})}/></label>
       {!archived&&<AssistedEntry key={listing.id+JSON.stringify(listing.document.product)} document={listing.document} supplierSizes={supplierSizes}/>}
       <section><h3>Copy for WordPress</h3>
         <p>Copy the fields you want to paste into the product editor. Download converted images from the gallery above.</p>
+        <p>Disabled copy buttons have no value to copy. Enter the value above or use Regenerate listing copy and SEO, then review the result.</p>
         <div className="actions">{([
           ['Product title',listing.document.product.name],
           ['Description HTML',listing.document.product.description],
           ['Short description',listing.document.product.short_description],
           ['SKU',listing.document.product.sku],
-          ['Price',listing.document.product.regular_price],
+          ['Regular price',listing.document.product.regular_price],
+          ['Sale price',listing.document.product.sale_price],
           ['Meta title',listing.document.seo.meta_title],
           ['Meta description',listing.document.seo.meta_description],
-        ] as const).map(([label,value])=><button key={label} disabled={busy||typeof value!=='string'||!value.trim()} onClick={()=>void action(async()=>{
+          ['Focus keyphrase',listing.document.seo.focus_keyphrase],
+        ] as const).map(([label,value])=><button key={label} disabled={busy||typeof value!=='string'||!value.trim()} title={typeof value!=='string'||!value.trim()?label+' is empty':undefined} onClick={()=>void action(async()=>{
           setCopied('');
           const bridge = (window as Window & {assistedEntry?:{copyText?:(text:string)=>Promise<void>}}).assistedEntry;
           if (bridge?.copyText) await bridge.copyText(String(value));

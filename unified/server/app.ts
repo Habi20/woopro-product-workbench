@@ -152,7 +152,13 @@ export function createApp(data: Data, woo: Woo, env: NodeJS.ProcessEnv, staticDi
     try {
       const meta = JSON.parse(await readFile(join(data.dir,'media',id + '.json'),'utf8'));
       const bytes = await readFile(join(data.dir,'media',id));
-      if (req.query.download === '1') res.attachment(meta.filename);
+      if (req.query.download === '1') {
+        const fallback = typeof req.query.name === 'string'
+          ? req.query.name.replace(/[^a-zA-Z0-9_-]/g,'_').slice(0,100) : '';
+        const opaque = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.(?:webp|png|jpe?g)$/i.test(meta.filename);
+        const extension = /\.(?:webp|png|jpe?g)$/i.exec(meta.filename)?.[0];
+        res.attachment(opaque && fallback && extension ? fallback + extension : meta.filename);
+      }
       res.type(meta.mime).send(bytes);
     } catch { throw new Failure('Image not found.',404); }
   });
@@ -259,16 +265,36 @@ export function createApp(data: Data, woo: Woo, env: NodeJS.ProcessEnv, staticDi
     const body = z.strictObject({query:z.string().trim().min(1).max(150),type:z.enum(['name','sku'])}).parse(req.body);
     res.json(await adapter('/search',{supplier:id,...body}));
   });
-  api.post('/suppliers/:id/scrape',async (req,res) => {
-    const id = supplier.parse(req.params.id);
-    const body = z.strictObject({url:z.string().min(1).max(512)}).parse(req.body);
-    const result = await adapter('/scrape/url',{supplier:id,...body});
-    const record = z.object({url:z.url(),sku:z.string().nullish(),name:z.string()}).passthrough().parse(result.data);
-    const snapshot = {...record,supplier:id,extractedAt:new Date().toISOString(),connectorVersion:'legacy-v1'};
+  function saveSupplierSource(id:z.infer<typeof supplier>,record:unknown,connectorVersion:string) {
+    const product = z.object({url:z.url(),sku:z.string().nullish(),name:z.string()}).passthrough().parse(record);
+    const snapshot = {...product,supplier:id,extractedAt:new Date().toISOString(),connectorVersion};
     const sourceId = randomUUID();
     data.db.prepare('INSERT INTO sources (id,identity,snapshot) VALUES (?,?,?)').run(sourceId,
-      hash([id,record.url]),JSON.stringify(snapshot));
-    res.status(201).json({id:sourceId,snapshot});
+      hash([id,product.url]),JSON.stringify(snapshot));
+    return {id:sourceId,snapshot};
+  }
+  api.post('/suppliers/:id/scrape',async (req,res) => {
+    const id = supplier.parse(req.params.id);
+    const body = z.strictObject({url:z.string().min(1).max(512),collectionUrl:z.url().max(500).optional()}).parse(req.body);
+    if (body.collectionUrl) {
+      const cached = await adapter('/collection',{supplier:id,url:body.collectionUrl,mode:'status'});
+      const rows = z.array(z.unknown()).parse(cached.products ?? []);
+      const row = z.object({url:z.url(),title:z.string(),sku:z.string(),price:z.string(),description:z.string(),
+        handle:z.string(),vendor:z.string(),product_type:z.string(),tags:z.array(z.string()),imageUrls:z.array(z.string()),
+        variants:z.array(z.object({size:z.string(),sku:z.string(),price:z.string(),compare_at_price:z.string(),available:z.boolean().nullable()})),
+      }).safeParse(rows.find(row=>row && typeof row==='object' && 'url' in row && row.url===body.url));
+      if (row.success && row.data.variants.length) {
+        const item = row.data;
+        const variant = item.variants.find(variant=>variant.sku===item.sku && item.sku) ??
+          item.variants.find(variant=>variant.available===true) ?? item.variants[0];
+        const sizes = [...new Set(item.variants.filter(variant=>variant.available===true).map(variant=>variant.size).filter(Boolean))];
+        res.status(201).json(saveSupplierSource(id,{...item,name:item.title,brand:item.vendor,category:item.product_type,
+          features:item.tags,images:item.imageUrls,sizes,compare_at_price:variant.compare_at_price,cached:true},'collection-cache'));
+        return;
+      }
+    }
+    const result = await adapter('/scrape/url',{supplier:id,url:body.url});
+    res.status(201).json(saveSupplierSource(id,result.data,'legacy-v1'));
   });
   api.get('/supplier-products/:id',(req,res) => res.json(snapshot(uuid.parse(req.params.id))));
   api.post('/supplier-products/:id/variants/discover',async (req,res) => {
@@ -289,7 +315,7 @@ export function createApp(data: Data, woo: Woo, env: NodeJS.ProcessEnv, staticDi
     else data.db.prepare('DELETE FROM archived_listings WHERE id=?').run(id);
     res.json({id,archived});
   });
-  async function generate(source: string, profile: string) {
+  async function generate(source: string, profile: string, listingDefaults=false) {
     const record = snapshot(source);
     const description = typeof record.description === 'string' ? record.description : '';
     // Supplier snapshots contain plain text, with Shopify list items on separate lines.
@@ -298,23 +324,27 @@ export function createApp(data: Data, woo: Woo, env: NodeJS.ProcessEnv, staticDi
       : sections.length > 1 ? sections.slice(1).join('\n').split(/\r?\n/).map(line=>line.trim())
       .filter(line=>line.length>0 && line.length<=80 && !/[.!?]$/.test(line)).slice(0,12) : [];
     return adapter('/seo/generate',{name:record.name,sku:record.sku ?? '',description,vendor:record.brand ?? '',
-      ...(bullets.length ? {bullets} : {}), sourceUrl:record.url,
+      ...(bullets.length ? {bullets} : {}), sourceUrl:record.url,listingDefaults,
       product_type:record.category ?? '',tags:record.features ?? [],variants:record.variants ?? [],profile});
   }
   api.post('/supplier-products/:id/listing-drafts',async (req,res) => {
     const source = uuid.parse(req.params.id);
     const record = snapshot(source);
-    const existing = data.db.prepare(`
+    const findExisting = data.db.prepare(`
       SELECT listings.id FROM listings JOIN sources ON sources.id=listings.source
       WHERE sources.identity=(SELECT identity FROM sources WHERE id=?)
       AND NOT EXISTS(SELECT 1 FROM archived_listings a WHERE a.id=listings.id)
       ORDER BY listings.updated DESC LIMIT 1
-    `).get(source);
+    `);
+    const existing = findExisting.get(source);
     if (existing) return res.json(listing(String(existing.id)));
     const id = randomUUID();
-    const seo = await generate(source,'v2');
+    const {short_description,...seo} = await generate(source,'v2',true);
+    const createdWhileGenerating = findExisting.get(source);
+    if (createdWhileGenerating) return res.json(listing(String(createdWhileGenerating.id)));
     const title = typeof seo.seo_title==='string' ? seo.seo_title.trim() : '';
-    const document = {product:{name:title || record.name,sku:record.sku ?? '',type:'simple',status:'draft',description:seo.seo_description ?? '',sourceId:source},
+    const document = {product:{name:title || record.name,sku:record.sku ?? '',type:'simple',status:'draft',
+      description:seo.seo_description ?? '',short_description:short_description ?? '',sourceId:source},
       seo:{...seo,generatedAt:new Date().toISOString()}, internalNotes:''};
     data.db.prepare('INSERT INTO listings (id,source,document) VALUES (?,?,?)').run(id,source,JSON.stringify(document));
     res.status(201).json(listing(id));

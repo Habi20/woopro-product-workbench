@@ -257,7 +257,27 @@ def seo():
         if row and row["body_html"]:
             data["bullets"] = [item.get_text(" ", strip=True) for item in
                                legacy.BeautifulSoup(row["body_html"], "html.parser").select("li")]
-    return invoke("seo", data)
+    result = invoke("seo", data)
+    if data.get("listingDefaults") is not True or not result.is_json or result.status_code >= 400:
+        return result
+    copy = result.get_json()
+    generated = legacy.BeautifulSoup(copy.get("seo_description") or "", "html.parser").find("p")
+    source = legacy.BeautifulSoup(data.get("description", ""), "html.parser").get_text("\n", strip=True)
+    source_intro = next((line.strip() for line in source.splitlines() if line.strip()), "")
+    source_sentence = re.split(r"(?<=[.!?])\s+", source_intro, maxsplit=1)[0]
+
+    def fit_summary(value, limit):
+        if len(value) <= limit:
+            return value
+        return value[:limit - 1].rsplit(" ", 1)[0].rstrip(",.;:") + "…"
+
+    short = generated.get_text(" ", strip=True) if generated else ""
+    if len(short) < len(copy.get("seo_title") or data["name"]) + 18:
+        short = source_sentence
+    copy["short_description"] = fit_summary(short, 240)
+    if not (copy.get("meta_description") or "").strip():
+        copy["meta_description"] = fit_summary(source_sentence, 154)
+    return jsonify(copy)
 
 
 @app.post("/internal/v1/images/process")

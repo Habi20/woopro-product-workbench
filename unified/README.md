@@ -4,6 +4,8 @@ The Workbench integrates WooCommerce product management with the existing Hechte
 
 ## Windows setup
 
+For an existing Windows staging install on port `8448`, run `.\start-workbench-8448.ps1` from the project root. It starts the staging services as needed, renews an expired local certificate, checks HTTPS readiness, and opens Desktop Workbench. See the [run guide](../Run.md) for first-time setup and Docker staging.
+
 Install Node.js 22 or later and Python 3.12. From the project root, install Python dependencies into the existing virtual environment:
 
 ```powershell
