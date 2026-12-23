@@ -315,7 +315,7 @@ export function createApp(data: Data, woo: Woo, env: NodeJS.ProcessEnv, staticDi
     else data.db.prepare('DELETE FROM archived_listings WHERE id=?').run(id);
     res.json({id,archived});
   });
-  async function generate(source: string, profile: string, listingDefaults=false) {
+  async function generate(source: string, profile: string, listingDefaults=false, detailsText='') {
     const record = snapshot(source);
     const description = typeof record.description === 'string' ? record.description : '';
     // Supplier snapshots contain plain text, with Shopify list items on separate lines.
@@ -324,7 +324,7 @@ export function createApp(data: Data, woo: Woo, env: NodeJS.ProcessEnv, staticDi
       : sections.length > 1 ? sections.slice(1).join('\n').split(/\r?\n/).map(line=>line.trim())
       .filter(line=>line.length>0 && line.length<=80 && !/[.!?]$/.test(line)).slice(0,12) : [];
     return adapter('/seo/generate',{name:record.name,sku:record.sku ?? '',description,vendor:record.brand ?? '',
-      ...(bullets.length ? {bullets} : {}), sourceUrl:record.url,listingDefaults,
+      ...(bullets.length ? {bullets} : {}), sourceUrl:record.url,listingDefaults,detailsText,
       product_type:record.category ?? '',tags:record.features ?? [],variants:record.variants ?? [],profile});
   }
   api.post('/supplier-products/:id/listing-drafts',async (req,res) => {
@@ -358,7 +358,8 @@ export function createApp(data: Data, woo: Woo, env: NodeJS.ProcessEnv, staticDi
   });
   api.post('/listings/:id/generate-seo',async (req,res) => {
     const current = listing(uuid.parse(req.params.id));
-    res.json(await generate(current.sourceId,z.enum(['v1','v2']).parse(req.body?.profile ?? 'v2')));
+    const detailsText = z.string().max(20000).parse(req.body?.detailsText ?? current.document.seo.supplier_details ?? '');
+    res.json(await generate(current.sourceId,z.enum(['v1','v2']).parse(req.body?.profile ?? 'v2'),true,detailsText));
   });
   api.post('/listings/:id/preview',async (req,res) => {
     const current = listing(uuid.parse(req.params.id));

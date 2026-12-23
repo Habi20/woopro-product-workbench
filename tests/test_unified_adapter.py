@@ -96,3 +96,19 @@ def test_existing_image_preset(adapter):
     assert image.size == (800, 1200)
     assert image.getpixel((0, 0)) == (255, 255, 255)
     assert image.getpixel((400, 600))[0] > 240
+
+def test_pasted_supplier_details_preserve_facts(adapter):
+    client, headers = adapter
+    response = client.post("/internal/v1/seo/generate", headers=headers, json={
+        "name": "Navy Cotton Pocket Tee", "sku": "S26DT893-11-S",
+        "description": "Soft cotton with a tonal pocket.", "vendor": "Boston Clothing",
+        "product_type": "T-Shirt", "profile": "v2", "listingDefaults": True,
+        "detailsText": "##### **COMPOSITION**\nNatural fibre\n100% Cotton\n##### FIT\nModern slim fit\n##### CARE\nMachine wash cold with similar colours\nDo not bleach\nDo not tumble dry\nLine dry in shade\nWarm iron\n##### STYLE CODE\nS26DT893-11 TEE POCKET\n##### SPECIFICATIONS\nSet in sleeve\nBound crew neck\nChest pocket\nStraight hemline",
+    })
+    assert response.status_code == 200
+    copy = response.json
+    for fact in ("100% Cotton", "Modern slim fit", "Chest pocket", "Straight hemline", "Bound crew neck", "Set-in sleeves", "Warm iron", "Do not bleach", "Natural fibre", "Do not tumble dry", "Line dry in shade", "Machine wash cold with similar colours"):
+        assert fact in copy["seo_description"]
+    assert "S26DT893" not in copy["seo_description"]
+    assert copy["meta_description"]
+    assert copy["short_description"]

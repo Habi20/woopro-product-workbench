@@ -30,6 +30,13 @@ header p{margin:0}
 .grid{grid-template-columns:repeat(auto-fit,minmax(min(14rem,100%),1fr))}
 .metrics strong{font-size:2rem;color:#234f3b;display:block}
 .actions{display:flex;flex-wrap:wrap;gap:.55rem;align-items:center;margin:.6rem 0}
+.supplier-toolbar{position:sticky;top:0;z-index:2;box-shadow:0 4px 12px #192b2310}
+.supplier-toolbar small{display:block;margin-top:.65rem}
+.supplier-panels{display:flex;gap:.4rem;flex-wrap:wrap;border-top:1px solid #dce1d9;padding-top:.7rem}
+.supplier-toolbar button[aria-pressed="true"]{background:#234f3b;color:#fff;border-color:#234f3b}
+.listing-section{border:1px solid #dce1d9;border-radius:.5rem;padding:.8rem;margin:.6rem 0}
+.listing-section>summary{font-weight:650;cursor:pointer}
+.listing-section[open]>summary{margin-bottom:.8rem}
 label{display:grid;gap:.32rem;font-weight:600;margin-bottom:.85rem;text-transform:none}
 label.check{display:flex;align-items:center;gap:.45rem}
 input:not([type=checkbox]),select,textarea{width:100%;padding:.46rem .55rem;border:1px solid #b8c3b8;border-radius:.35rem;background:white;color:#202922}

@@ -257,10 +257,49 @@ def seo():
         if row and row["body_html"]:
             data["bullets"] = [item.get_text(" ", strip=True) for item in
                                legacy.BeautifulSoup(row["body_html"], "html.parser").select("li")]
+    details = data.get("detailsText", "")
+    if not isinstance(details, str) or len(details) > 20000:
+        return jsonify(error="Invalid supplier details"), 400
+    sections = {}
+    section = None
+    for raw in details.splitlines():
+        line = re.sub(r"^[#*\s]+|[*\s]+$", "", raw).strip()
+        if not line:
+            continue
+        heading = line.rstrip(":").casefold()
+        if heading in {"composition", "fit", "care", "style code", "specifications", "details"}:
+            section = heading
+        elif section and section not in {"style code", "details"}:
+            sections.setdefault(section, []).append(line)
+    facts = [line for key in ("composition", "fit", "specifications") for line in sections.get(key, [])]
+    if facts:
+        data["description"] += "\n" + "\n".join(facts)
+        data["bullets"] = list(dict.fromkeys([*facts, *data.get("bullets", [])]))
     result = invoke("seo", data)
-    if data.get("listingDefaults") is not True or not result.is_json or result.status_code >= 400:
+    if (data.get("listingDefaults") is not True and not sections) or not result.is_json or result.status_code >= 400:
         return result
     copy = result.get_json()
+    if sections:
+        from html import escape
+        title = (copy.get("seo_title") or data["name"]).replace(" - ", " in ")
+        composition = sections.get("composition", [])
+        fit = sections.get("fit", [])
+        specs = sections.get("specifications", [])
+        material = next((line.lower() for line in composition if "%" in line), "")
+        plural = bool(re.search(r"\b(shorts|trousers|pants|jeans|shoes|socks)\b", title, re.I))
+        intro = title + (" are" if plural else " is") + " made from " + material + "." if material else title + "."
+        if fit:
+            intro += " The cut has a " + fit[0].lower() + "."
+        if specs:
+            intro += " Design details include " + ", ".join(line.lower() for line in specs[:3]) + "."
+        blocks = ["<p>" + escape(intro) + "</p>"]
+        for key, label in (("composition", "Composition"), ("fit", "Fit"), ("specifications", "Features"), ("care", "Care instructions")):
+            values = sections.get(key, [])
+            if values:
+                blocks.append("<p><strong>" + label + "</strong></p><ul>" + "".join("<li>" + escape(line) + "</li>" for line in values) + "</ul>")
+        copy["seo_description"] = "\n".join(blocks)
+        copy["meta_description"] = ""
+        copy["trace"] = {**(copy.get("trace") or {}), "supplier_details_sections": list(sections)}
     generated = legacy.BeautifulSoup(copy.get("seo_description") or "", "html.parser").find("p")
     source = legacy.BeautifulSoup(data.get("description", ""), "html.parser").get_text("\n", strip=True)
     source_intro = next((line.strip() for line in source.splitlines() if line.strip()), "")
@@ -276,7 +315,12 @@ def seo():
         short = source_sentence
     copy["short_description"] = fit_summary(short, 240)
     if not (copy.get("meta_description") or "").strip():
-        copy["meta_description"] = fit_summary(source_sentence, 154)
+        copy["meta_description"] = fit_summary(short or source_sentence, 154)
+    # Preserve the existing title, short description, meta and trace calculations.
+    # Only replace the customer-facing long description after those are complete.
+    from web.seo.description_copy import build_description
+    family = (copy.get("trace") or {}).get("family", {}).get("matched", "")
+    copy["seo_description"] = build_description(data, copy.get("seo_title") or data["name"], sections, family)
     return jsonify(copy)
 
 

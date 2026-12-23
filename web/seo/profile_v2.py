@@ -332,6 +332,21 @@ def generate_v2(data):
             elif re.search(r"\btailoring\b", details) and re.search(r"\bwith chinos\b", details):
                 intro += " Wear it with tailoring, or pair it with chinos for a more relaxed look."
             bullets.extend(feature for feature in shirt_features if feature.lower() not in {bullet.lower() for bullet in bullets})
+    # Recover objective construction facts from prose when Shopify omits list items.
+    if not bullets:
+        for cue, feature in (
+            (r"\b(?:chest|tonal) pocket\b|\bpocket tee\b", "Chest pocket"),
+            (r"\b(?:bound )?crew neck\b", "Crew neck"),
+            (r"\bsoft cotton\b", "Soft cotton fabric"),
+            (r"\bbutton[- ]down collar\b", "Button-down collar"),
+            (r"\b(?:stretch fabric|stretch construction)\b", "Stretch fabric"),
+        ):
+            if re.search(cue, f"{name} {clean_description}", re.I):
+                bullets.append(feature)
+        if bullets and fabric:
+            bullets.insert(0, fabric)
+        if "Chest pocket" in bullets:
+            intro += " A chest pocket adds a practical detail."
     paragraphs = [f"<p>{html.escape(intro)}</p>"]
     fit = _extract(clean_description, ("modern slim fit", "slim fit", "regular fit", "relaxed fit", "classic fit", "tailored fit")).lower()
     if not bullets:

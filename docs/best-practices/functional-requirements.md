@@ -1,0 +1,25 @@
+# Functional requirements
+
+These numbered requirements map to the [operator user stories](user-stories.md). Existing implementation references identify the relevant surface; a Planned item is an intended future requirement.
+
+| ID | Requirement | Status and verification | Stories |
+| --- | --- | --- | --- |
+| FR-1 | Sync approved supplier catalogues and preserve normalized source records separately from listings. | Implemented in [legacy sync](../../web/sync.py) and [database](../../web/db.py). Check baseline, complete and incomplete scan handling. | US-01 |
+| FR-2 | Present supplier catalogue, change events, scan history, filters and status counts. | Implemented in [dashboard](../../web/static/js/dashboard.js) and [dashboard API](../../web/app.py). Test acknowledgement and search. | US-01, US-02 |
+| FR-3 | Load collections or import Shopify JSON and product links offline, keeping order, cache status and partial results. | Implemented in [collection loader](../../web/collection_loader.py) and [collection UI](../../unified/src/Collection.tsx). Test pagination, duplicate warnings and cache/paste imports. | US-03 |
+| FR-4 | Record individual Pending, Prepared and Done marks and synchronize across windows; preview legacy marks before merging. | Implemented in [checklist progress](../../unified/server/checklist-progress.ts) and Collection UI. Exercise concurrent independent changes, stale writes and recovery. | US-03 |
+| FR-5 | Find approved products by URL, name or SKU; show source, variants, price and colour information when available. | Implemented in [adapter](../../web/unified_adapter.py), [supplier UI](../../unified/src/Supplier.tsx). Unknown facts remain unknown. | US-04 |
+| FR-6 | Store editable drafts independently of source data, support reopen and manual status transitions. | Implemented. Legacy autosaves; unified Workbench saves explicitly and supports archive/restore. Verify edited fields survive reopening. | US-05 |
+| FR-7 | Keep review and edit operations distinguishable from data refresh. Show original source and proposed changes. | Implemented as side-by-side legacy workspace, unified source/target panels and before/after edit preview. Dedicated unified side-by-side view and autosave Planned. | US-05 |
+| FR-8 | Generate original evidence-based descriptions and existing SEO fields; allow edits, explicit regeneration, save and copy. | Implemented; latest C: candidate [description builder](../../web/seo/description_copy.py) and [adapter](../../web/unified_adapter.py). See [description guidelines](description-generation-guidelines.md). | US-06 |
+| FR-9 | Detect duplicates through supplier identity and SKU; expose ambiguous matches for review. | Implemented in legacy dashboard (SKU, barcode, style/colour and weak title match) and unified workflows (source identity/destination SKU and collection duplicate flags). Verify same supplier identity across canonical URLs. | US-07 |
+| FR-10 | Stage images from authorised URLs or local files and preserve featured/gallery order. | Implemented in unified app. Test byte validation, preset/format conversion, first image as featured, existing-draft gallery append, download. | US-08 |
+| FR-11 | Obtain existing destination taxonomy, match size terms and support valid variation rows. | Implemented; [product form](../../unified/src/ProductForm.tsx). Test missing terms and per-variation pricing. | US-08 |
+| FR-12 | Preview grouped product and variation entries from manual or CSV/XLSX input. Require confirmation for staging writes, including separate publish confirmation. | Implemented in [main UI](../../unified/src/main.tsx) and [server](../../unified/server/app.ts). Invalid groups and stale previews must be blocked. | US-09 |
+| FR-13 | Export supported listing records and job results with source identifiers. | Implemented legacy CSV export and unified CSV job report plus CSV/XLSX templates. Verify leading-zero SKUs and row identity. | US-09 |
+| FR-14 | Provide review warnings and a Needs review queue. | Legacy queue implemented for unacknowledged change events. Unified review controls and trace implemented; dedicated unified queue Planned. | US-10 |
+| FR-15 | Provide a Needs details queue and product completeness badges with evidence and explicit resolution. | Planned. Existing missing-fact review flags and manual details input provide a starting point. | US-11 |
+| FR-16 | Provide safe manual and assisted destination handoff. | Implemented enabling manual sign-in, preview, configured field mapping, confirmed fill and reviewed size matching in [AssistedEntry](../../unified/src/AssistedEntry.tsx). Operator clicks Save draft. | US-12 |
+| FR-17 | Provide local workspace backup and restore instructions and preserve the associated media/progress. | Implemented SQLite backup endpoint and operational instructions in [Workbench README](../../unified/README.md#import-and-recovery). Verify recovery using an isolated directory. | US-12 |
+
+See the [existing implementation requirements](../workbench-requirements.md) for detailed store connection, staging configuration and live editor constraints.

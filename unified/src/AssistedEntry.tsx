@@ -3,7 +3,7 @@ import {message} from './api.js';
 
 type Preview = {id:string;destination:string;editor:string;fields:{label:string;value:string}[];
   images:{name:string;path:string}[];manualDescription:string;variationPrice:string};
-type FillResult = {message:string;filled:string[];manualDescription:string;variationPrice?:string};
+type FillResult = {message:string;filled:string[];manualDescription:string;manualShortDescription?:string;variationPrice?:string};
 type SizePreview = {id:string;taxonomy:string;matched:{size:string;id:string}[];unmatched:string[]};
 type Bridge = {
   preview:(document:unknown,keepWordPressSizes?:boolean)=>Promise<Preview>;
@@ -84,6 +84,7 @@ export function AssistedEntry({document,supplierSizes}:{document:unknown;supplie
     {result&&<><p role="status">{result.message}</p>
       {result.filled?.length>0&&<p>Filled {result.filled.join(', ')}.</p>}
       {result.variationPrice&&<p>WordPress is set to Variable product. Enter {result.variationPrice} as the regular price on the applicable variation rows.</p>}
+      {result.manualShortDescription&&<label>Paste this short description manually<textarea readOnly value={result.manualShortDescription}/></label>}
       {result.manualDescription&&<label>Paste this description manually<textarea readOnly value={result.manualDescription}/></label>}</>}
   </section>;
 }

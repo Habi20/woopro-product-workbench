@@ -16,9 +16,10 @@ type Marks = Record<string,{status:Progress;updated_at:string}>;
 type MergeResult = {records:Marks;preview:{toMarkDone:number;alreadyDone:number;conflicts:number;toMarkPrepared:number}};
 type Change = {handle:string;title:string;status:Progress;expected:string|null};
 
-export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatch}:{
+export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatch,onProductUrl}:{
   supplier:string;destination:string;enabled:boolean;
   onOpen:(url:string,collectionUrl:string)=>Promise<unknown>;onPrepare:(url:string,collectionUrl:string)=>Promise<unknown>;onBatch:()=>void;
+  onProductUrl:(url:string)=>void;
 }) {
   const [url,setUrl] = useState('https://'+hosts[supplier]+'/collections/new-arrivals?sort_by=manual');
   const [checklist,setChecklist] = useState<CollectionData>();
@@ -184,8 +185,9 @@ export function Collection({supplier,destination,enabled,onOpen,onPrepare,onBatc
       reading.current++;setUrl(e.target.value);setChecklist(undefined);setChecked([]);setProgress(undefined);
       setConnected(false);setMerge(undefined);setSaveMessage('');
     }}/></label>
+    {URL.parse(url.trim())?.pathname.startsWith('/products/')&&<p>This is a single product link. <button type="button" onClick={()=>onProductUrl(url.trim())}>Open in Find product</button></p>}
     <div className="actions">
-      <button disabled={busy||!enabled||!url.trim()||paused} onClick={()=>void action(()=>load('load'))}>Load collection</button>
+      <button disabled={busy||!enabled||!url.trim()||paused||URL.parse(url.trim())?.pathname.startsWith('/products/')} onClick={()=>void action(()=>load('load'))}>Load collection</button>
       <button disabled={busy||!enabled||!checklist||paused||refreshBlocked} onClick={()=>void action(()=>load('refresh'))}>Refresh from supplier</button>
       {checklist&&!checklist.complete&&!checklist.pasted&&!checklist.orderMismatch&&!checklist.limitReached&&(checklist.nextPage||checklist.diagnostic)&&
         <button disabled={busy||paused||!enabled} onClick={()=>void action(()=>load('resume'))}>Resume</button>}

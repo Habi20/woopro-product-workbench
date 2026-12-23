@@ -200,7 +200,7 @@ export function editorOperation(input) {
         field.kind==='html' ? element instanceof HTMLTextAreaElement :
           element instanceof HTMLTextAreaElement || element instanceof HTMLInputElement && ['text','number','search'].includes(element.type));
     if (!valid) {
-      if (field.kind==='html') continue;
+      if (field.kind==='html' || field.label==='Short description') continue;
       return {error:'A mapped editor field is missing, hidden or ambiguous: '+field.label};
     }
     targets.push({field,element});
@@ -221,5 +221,6 @@ export function editorOperation(input) {
     element.dispatchEvent(new Event('change',{bubbles:true}));
   }
   return {message:'Review and click Save draft yourself.',filled:targets.map(({field})=>field.label),variationPrice,
-    manualDescription:input.fields.find(field=>field.kind==='html'&&!targets.some(target=>target.field===field))?.value ?? ''};
+    manualDescription:input.fields.find(field=>field.kind==='html'&&!targets.some(target=>target.field===field))?.value ?? '',
+    manualShortDescription:input.fields.find(field=>field.label==='Short description'&&!targets.some(target=>target.field===field))?.value ?? ''};
 }
